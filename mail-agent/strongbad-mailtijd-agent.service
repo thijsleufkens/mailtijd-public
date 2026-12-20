@@ -1,0 +1,13 @@
+[Unit]
+Description=Mailtijd mail-agent: labels op nieuwe inbox-mail (alleen labels)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=thijs
+WorkingDirectory=/opt/strongbad/mailtijd-agent
+EnvironmentFile=/opt/strongbad/mailtijd-agent/.env
+ExecStart=/usr/bin/python3 -I /opt/strongbad/mailtijd-agent/mailagent.py
+TimeoutStartSec=1500
+Nice=10

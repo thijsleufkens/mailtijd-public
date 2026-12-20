@@ -1,0 +1,14 @@
+.build/
+.swiftpm/
+*.xcodeproj/
+xcuserdata/
+DerivedData/
+.DS_Store
+.tinysdd/runs/
+# Door xcodegen gemaakt uit project.yml
+App/iOS/Info.plist
+App/macOS/Info.plist
+App/macOS/Mailtijd.entitlements
+
+# Serveradres van de mail-agent (lokaal)
+mail-agent/server.local

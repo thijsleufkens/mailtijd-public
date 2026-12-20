@@ -1,0 +1,3 @@
+# Kopieer naar server.local en vul in. server.local staat niet in git.
+VPS=gebruiker@server.example
+PORT=22
