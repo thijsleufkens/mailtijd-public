@@ -1,10 +1,12 @@
 # Mailtijd
 
 Eigen mail- en agenda-app voor iPhone, iPad en Mac. Gemaakt voor de werkmail en werkagenda van
-Datawijs bij Soverin (IMAP/SMTP + CalDAV in Soverin Suite), los van privémail in Apple Mail.
+Datawijs bij Soverin (IMAP/SMTP + CalDAV in Soverin Suite), met profielen Zakelijk en Privé. Werkt
+ook met Gmail (app-wachtwoord), one.com en andere IMAP-servers.
 
 Waarom: Thunderbird bestaat niet op iOS, eM Client is betaald op de Mac, Outlook kan geen CalDAV
-en Canary stuurt bij push je inloggegevens naar hun server. Mailtijd praat alleen met Soverin.
+en Canary stuurt bij push je inloggegevens naar hun server. Mailtijd praat rechtstreeks met je
+mailserver, zonder tussenpartij.
 
 ## Wat erin zit
 
@@ -26,13 +28,32 @@ en Canary stuurt bij push je inloggegevens naar hun server. Mailtijd praat allee
   `ongelezen`, `voor:`, `na:`).
 - **Snel** (zoals Notion/Linear): ⌘K-commandopalet; op de Mac Gmail-toetsen j/k/e/#/r/a/f/s/u/c/h//;
   afspraak in gewone taal ("vrijdag 10-11 review in Utrecht") met live voorbeeld.
-- **Meldingen**: lokaal (achtergrondverversing op iOS, IDLE op de Mac). Geen pushserver.
+- **Meldingen**: lokaal (achtergrondverversing op iOS, IDLE op de Mac). Geen pushserver. Een
+  minuut voor een online vergadering een melding met *Deelnemen*.
+- **Administratie**: openstaande facturen per kwartaal, met *Geboekt* en *Naar boekhouding*
+  (stuurt de factuur door naar het inbox-adres van je boekhoudpakket).
+- **Wacht op antwoord**: verstuurde mail met een vraag waar na vijf werkdagen nog geen antwoord op
+  is, met een knop voor een herinnering.
+- **Categorieën en opruimen**: Vandaag en Opruimen gebruiken de labels die de mail-agent zet
+  (actie, afspraak, klant, administratie, kennis, melding, reclame). Een verkeerde categorie
+  corrigeer je met de hand; de agent leert daarvan.
 
 ## Wat Mailtijd bewust níet doet
 
-Geen eigen server, geen analytics, geen AI, geen iCloud-sync. Wachtwoorden staan alleen in de
+De app zelf: geen eigen server, geen analytics, geen AI, geen iCloud-sync. Alles gebeurt op het
+apparaat, rechtstreeks met je mailserver. Wachtwoorden staan alleen in de
 sleutelhanger van het apparaat (`ThisDeviceOnly`). Geen STARTTLS: alleen TLS vanaf de eerste byte
 (IMAP 993, SMTP 465), dus geen downgrade-aanval mogelijk.
+
+## Mail-agent (optioneel)
+
+`mail-agent/` is een los Python-script voor je eigen server. Het zet elke vijf minuten labels
+(IMAP-keywords) op nieuwe mail, met vaste regels en een taalmodel dat op diezelfde server draait
+(Qwen); er gaat geen mail naar een externe AI-dienst. Daarnaast markeert het verstuurde mail die
+op antwoord wacht, maakt het wekelijks een overzicht van nieuwsbrieven en zet het na een opgenomen
+gesprek een concept-follow-up klaar. Het zet alleen labels en concepten: verplaatsen, verwijderen
+en versturen doet alleen de app, na een klik. Zonder agent werkt Mailtijd gewoon, alleen zonder
+categorieën. Zie `mail-agent/README.md`.
 
 ## Bouwen
 
@@ -55,7 +76,7 @@ Vul in `project.yml` je `DEVELOPMENT_TEAM` in (of kies het team in Xcode), kies 
 
 ```
 Sources/MailtijdKit/   protocollen, zonder afhankelijkheden (IMAP, SMTP, MIME, CalDAV, iCalendar)
-Tests/                 105 tests, waarvan 3 tegen echte Dovecot + Radicale
+Tests/                 129 tests, waarvan 3 tegen echte Dovecot + Radicale
 App/Shared/            SwiftUI-app (iOS + macOS)
 scripts/toets.sh       tests draaien op Linux in docker (zo werkt de agent op de VPS)
 scripts/integratie/    Dovecot + Radicale voor de integratietests
