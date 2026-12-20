@@ -62,6 +62,9 @@ targets:
         NSContactsUsageDescription: Mailtijd vult e-mailadressen aan uit je contacten. Ze blijven op dit apparaat.
         LSApplicationCategoryType: public.app-category.productivity
         ITSAppUsesNonExemptEncryption: false
+        # Alleen http naar de eigen computer/het lokale netwerk (testservers voor screenshots).
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
     entitlements:
       path: App/macOS/Mailtijd.entitlements
       properties:

@@ -53,8 +53,19 @@ struct AccountSettings: Codable, Equatable, Identifiable {
     var login: String { loginName.isEmpty ? email : loginName }
     var hasCalendar: Bool { !caldavURL.isEmpty && !caldavUsername.isEmpty }
 
-    var imapEndpoint: Endpoint { Endpoint(host: imapHost, port: imapPort, tls: true) }
-    var smtpEndpoint: Endpoint { Endpoint(host: smtpHost, port: smtpPort, tls: true) }
+    var imapEndpoint: Endpoint { Endpoint(host: imapHost, port: imapPort, tls: !Self.plainLocalTestServer(imapHost)) }
+    var smtpEndpoint: Endpoint { Endpoint(host: smtpHost, port: smtpPort, tls: !Self.plainLocalTestServer(smtpHost)) }
+
+    /// Alleen in de ontwikkelbuild: zonder TLS naar een testserver op deze computer
+    /// (Dovecot/Radicale uit scripts/integratie, voor screenshots met verzonnen mail).
+    /// De echte app maakt altijd TLS-verbindingen.
+    static func plainLocalTestServer(_ host: String) -> Bool {
+        #if DEBUG
+        return host == "127.0.0.1" || host == "localhost"
+        #else
+        return false
+        #endif
+    }
     func isMine(_ address: String) -> Bool {
         let a = address.lowercased()
         return a == email.lowercased() || otherAddresses.contains { $0.lowercased() == a }

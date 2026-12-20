@@ -8,6 +8,14 @@ Waarom: Thunderbird bestaat niet op iOS, eM Client is betaald op de Mac, Outlook
 en Canary stuurt bij push je inloggegevens naar hun server. Mailtijd praat rechtstreeks met je
 mailserver, zonder tussenpartij.
 
+![Vandaag](docs/screenshots/vandaag.jpg)
+
+| Inbox | Agenda |
+|---|---|
+| ![Inbox](docs/screenshots/inbox.jpg) | ![Agenda](docs/screenshots/agenda.jpg) |
+
+*Screenshots met een verzonnen account (lokale testservers uit `scripts/integratie`).*
+
 ## Wat erin zit
 
 - **Mail**: inbox en alle mappen (ook die uit de M365-import), live nieuwe post via IMAP IDLE,
