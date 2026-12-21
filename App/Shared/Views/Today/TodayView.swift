@@ -53,7 +53,7 @@ struct TodayView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(Fmt.dayHeader(Date()))
                         .font(.largeTitle.bold())
-                    Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalized)
+                    Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide)).firstUppercased)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }

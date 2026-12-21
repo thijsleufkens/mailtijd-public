@@ -3,12 +3,21 @@ import Observation
 import MailtijdKit
 
 /// Een afspraak zoals hij op de server staat (voor wijzigen/verwijderen).
-struct StoredEvent: Hashable {
+struct StoredEvent: Hashable, Codable {
     var calendarID: String
     var url: URL
     var etag: String?
     var ics: String
-    var events: [CalendarEvent]
+    var events: [CalendarEvent] = []
+
+    /// `events` volgt uit `ics` en gaat niet mee naar schijf.
+    enum CodingKeys: CodingKey { case calendarID, url, etag, ics }
+}
+
+/// Lokale kopie van de agenda, zodat hij meteen en offline te zien is.
+struct CalendarSnapshot: Codable {
+    var calendars: [RemoteCalendar]
+    var events: [StoredEvent]
 }
 
 @Observable
@@ -17,8 +26,15 @@ final class CalendarStore {
     var occurrences: [EventOccurrence] = []
     var isLoading = false
     var lastError: String?
-    /// Het venster dat nu geladen is.
-    private(set) var window: (from: Date, to: Date)?
+    private typealias Period = (from: Date, to: Date)
+    /// Wat er geladen is: altijd de weken rond vandaag (Vandaag, herinneringen), plus de weken
+    /// rond `focus` als je verder weg kijkt.
+    @ObservationIgnored private var loaded: [Period] = []
+    /// De dag die de agenda toont; verversen na een wijziging houdt die periode in beeld.
+    @ObservationIgnored private var focus = Date()
+    @ObservationIgnored private var lastLoad = Date.distantPast
+    /// Telt laadbeurten; een antwoord op een oudere beurt (of van een ander profiel) telt niet meer.
+    @ObservationIgnored private var generation = 0
     private var stored: [String: StoredEvent] = [:]   // sleutel: uid
     private let account: () -> AccountSettings
 
@@ -39,56 +55,120 @@ final class CalendarStore {
 
     func calendar(_ id: String) -> RemoteCalendar? { calendars.first { $0.id == id } }
 
-    private var homeURL: URL?
+    /// Gevonden agendamap, met het account waar hij bij hoort.
+    @ObservationIgnored private var home: (key: String, url: URL)?
+    private var homeKey: String { [account().id, account().caldavURL, account().caldavUsername].joined(separator: "|") }
 
-    func loadCalendars() async {
-        guard let client else { return }
-        do {
-            let home: URL
-            if let homeURL { home = homeURL } else {
-                home = try await client.discoverCalendarHome()
-                homeURL = home
-            }
-            calendars = try await client.listCalendars(home: home).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            lastError = nil
-        } catch {
-            lastError = Self.describe(error)
+    private func fetchCalendars(_ client: CalDAVClient) async throws -> [RemoteCalendar] {
+        let key = homeKey
+        let url: URL
+        if let home, home.key == key { url = home.url } else {
+            url = try await client.discoverCalendarHome()
+            home = (key, url)
         }
+        return try await client.listCalendars(home: url).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    /// Laadt afspraken rond `date` (standaard: 2 weken terug tot 8 weken vooruit).
-    func load(around date: Date = Date(), force: Bool = false) async {
+    /// 2 weken terug tot 8 weken vooruit.
+    private static func period(around date: Date) -> Period {
         let cal = Calendar.current
-        let from = cal.date(byAdding: .day, value: -14, to: cal.startOfDay(for: date))!
-        let to = cal.date(byAdding: .day, value: 56, to: cal.startOfDay(for: date))!
-        if !force, let w = window, w.from <= date.addingTimeInterval(-7 * 86400), w.to >= date.addingTimeInterval(28 * 86400) { return }
-        guard let client else { return }
-        if calendars.isEmpty { await loadCalendars() }
-        isLoading = true
-        defer { isLoading = false }
+        let day = cal.startOfDay(for: date)
+        return (cal.date(byAdding: .day, value: -14, to: day)!, cal.date(byAdding: .day, value: 56, to: day)!)
+    }
+
+    private static func covers(_ p: Period, _ date: Date) -> Bool {
+        p.from <= date.addingTimeInterval(-7 * 86400) && p.to >= date.addingTimeInterval(28 * 86400)
+    }
+
+    func isStale(after seconds: TimeInterval) -> Bool { Date().timeIntervalSince(lastLoad) > seconds }
+
+    /// Toont de lokale kopie van het huidige agenda-account (of niets als dat er niet is).
+    func restore() {
+        generation += 1
+        isLoading = false
+        loaded = []
+        lastLoad = .distantPast
+        focus = Date()
+        let acc = account()
+        guard acc.hasCalendar, let snapshot = DiskCache(account: acc.id).loadCalendar() else {
+            calendars = []
+            stored = [:]
+            occurrences = []
+            return
+        }
+        calendars = snapshot.calendars
+        stored = [:]
+        for var e in snapshot.events {
+            e.events = ICalendarDocument.events(from: e.ics)
+            if let uid = e.events.first?.uid { stored[uid] = e }
+        }
+        occurrences = expand([Self.period(around: focus)])
+    }
+
+    private func expand(_ periods: [Period]) -> [EventOccurrence] {
+        let visible = Set(visibleCalendars.map(\.id))
+        var seen = Set<String>()
         var all: [EventOccurrence] = []
-        var newStored: [String: StoredEvent] = [:]
-        for c in visibleCalendars {
-            do {
-                let remote = try await client.events(in: c.url, from: from, to: to)
-                for r in remote {
-                    let events = ICalendarDocument.events(from: r.ics)
-                    guard let uid = events.first?.uid else { continue }
-                    newStored[uid] = StoredEvent(calendarID: c.id, url: r.url, etag: r.etag, ics: r.ics, events: events)
-                    all += EventExpander.expand(events, calendarID: c.id, from: from, to: to)
-                }
-            } catch {
-                lastError = "\(c.name): \(Self.describe(error))"
+        for s in stored.values where visible.contains(s.calendarID) {
+            for p in periods {
+                all += EventExpander.expand(s.events, calendarID: s.calendarID, from: p.from, to: p.to).filter { seen.insert($0.id).inserted }
             }
         }
-        stored = newStored
-        occurrences = all.sorted { $0.start < $1.start }
-        window = (from, to)
-        if account().eventReminders {
+        return all.sorted { $0.start < $1.start }
+    }
+
+    /// Laadt de afspraken rond vandaag en rond `date` (standaard: de dag die de agenda toont).
+    /// Zonder verbinding blijft staan wat er al was.
+    func load(around date: Date? = nil, force: Bool = false) async {
+        if let date { focus = date }
+        if !force, loaded.contains(where: { Self.covers($0, focus) }), loaded.contains(where: { Self.covers($0, Date()) }) { return }
+        guard let client else { return }
+        let acc = account()
+        var periods = [Self.period(around: Date())]
+        if !Self.covers(periods[0], focus) { periods.append(Self.period(around: focus)) }
+
+        generation += 1
+        let mine = generation
+        lastLoad = Date() // ook bij een fout: niet elke minuut opnieuw proberen
+        isLoading = true
+        defer { if mine == generation { isLoading = false } }
+        var problem: String?
+        do {
+            let list = try await fetchCalendars(client)
+            guard mine == generation else { return }
+            calendars = list
+        } catch {
+            guard mine == generation else { return }
+            lastError = Self.describe(error)
+            return
+        }
+        var fresh: [String: StoredEvent] = [:]
+        for c in visibleCalendars {
+            do {
+                for p in periods {
+                    for r in try await client.events(in: c.url, from: p.from, to: p.to) {
+                        let events = ICalendarDocument.events(from: r.ics)
+                        guard let uid = events.first?.uid else { continue }
+                        fresh[uid] = StoredEvent(calendarID: c.id, url: r.url, etag: r.etag, ics: r.ics, events: events)
+                    }
+                }
+            } catch {
+                problem = "\(c.name): \(Self.describe(error))"
+                // Deze agenda houdt wat we al hadden, in plaats van leeg te lijken.
+                for (uid, s) in stored where s.calendarID == c.id && fresh[uid] == nil { fresh[uid] = s }
+            }
+            guard mine == generation else { return }
+        }
+        stored = fresh
+        occurrences = expand(periods)
+        loaded = periods
+        lastError = problem
+        DiskCache(account: acc.id).saveCalendar(CalendarSnapshot(calendars: calendars, events: Array(fresh.values)))
+        if acc.eventReminders {
             await Notifier.scheduleReminders(for: occurrences)
             // Start-melding voor online afspraken; niet voor uitnodigingen die je afwees.
             let alertable = occurrences.filter { o in
-                !o.event.attendees.contains { account().isMine($0.address.address) && $0.status == .declined }
+                !o.event.attendees.contains { acc.isMine($0.address.address) && $0.status == .declined }
             }
             await Notifier.scheduleMeetingAlerts(for: alertable)
         }

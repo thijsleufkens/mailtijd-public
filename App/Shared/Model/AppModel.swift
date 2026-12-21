@@ -28,6 +28,10 @@ enum SidebarItem: Hashable {
 
 @Observable
 final class AppModel {
+    /// Eén model voor de hele app, ook voor de achtergrondtaak op iOS: twee verzendwachtrijen
+    /// op hetzelfde bestand zouden mail dubbel kunnen versturen.
+    static let shared = AppModel()
+
     /// Alle accounts, van beide profielen.
     var accounts: [AccountSettings] {
         didSet { AccountSettings.saveAll(accounts) }
@@ -98,7 +102,12 @@ final class AppModel {
 
     func removeAccount(_ id: String) async {
         guard id != AccountSettings.firstID else { return }
-        if let s = stores[id] { await s.reset() }
+        if let s = stores[id] {
+            s.stopWatching()
+            await s.reset()
+            s.queue.removeAll()
+        }
+        await Notifier.forget(account: id)
         stores[id] = nil
         Keychain.setPassword("", for: .mail, account: id)
         Keychain.setPassword("", for: .calendar, account: id)
@@ -145,6 +154,7 @@ final class AppModel {
             m.calendar = (method: method, ics: ics)
             try await self.calendarMail.send(m)
         }
+        calendar.restore()
     }
 
     enum ReplyMode: Hashable { case send, note(String), silent }
@@ -262,12 +272,53 @@ final class AppModel {
             }
             group.addTask { @MainActor in await self.calendar.load(force: true) }
         }
-        for a in readyAccounts { store(a.id).startWatching() }
+        for a in readyAccounts {
+            store(a.id).startWatching()
+            store(a.id).armQueue()
+        }
+        startTicking()
     }
 
+    @ObservationIgnored private var ticker: Task<Void, Never>?
+
+    /// Elke minuut: snoozes die aflopen terughalen. Elke tien minuten: de agenda verversen.
+    private func startTicking() {
+        ticker?.cancel()
+        ticker = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                guard let self, !Task.isCancelled else { return }
+                for a in self.readyAccounts { await self.store(a.id).wakeSnoozed() }
+                if self.calendar.isStale(after: 600) { await self.calendar.load(force: true) }
+            }
+        }
+    }
+
+    /// App komt weer naar voren: alle accounts bijwerken.
+    func becameActive() async {
+        guard !needsOnboarding else { return }
+        await withTaskGroup(of: Void.self) { group in
+            for a in readyAccounts {
+                let s = store(a.id)
+                s.startWatching()
+                s.armQueue()
+                group.addTask { @MainActor in await s.refreshAll() }
+            }
+            if calendar.isStale(after: 120) {
+                group.addTask { @MainActor in await self.calendar.load(force: true) }
+            }
+        }
+    }
+
+    /// Verstuurt mail in de bedenktijd meteen; bij afsluiten of naar de achtergrond gaan.
+    func sendPendingNow() async {
+        for s in stores.values { await s.queue.flush(skipUndo: true) }
+    }
+
+    var hasPendingSends: Bool { stores.values.contains { $0.outbox.contains { $0.isImmediate && !$0.isHeld } } }
+
     private func profileChanged() async {
-        calendar.calendars = []
-        calendar.occurrences = []
+        calendar.restore()
         await calendar.load(force: true)
     }
 
@@ -275,7 +326,7 @@ final class AppModel {
     func applyNewSettings(for id: String? = nil) async {
         let target = id ?? activeAccountID
         await store(target).reset()
-        calendar.calendars = []
+        calendar.restore()
         await start()
     }
 

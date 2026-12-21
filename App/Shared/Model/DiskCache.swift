@@ -63,10 +63,73 @@ struct DiskCache {
         try? Data(bytes).write(to: root.appendingPathComponent("berichten/\(s.cacheKey).eml"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
-    /// Wist de kopie van dit account (de submappen van andere accounts blijven staan).
+    // MARK: - Verzendwachtrij
+
+    private static let outboxName = "uitgaand.json"
+    private var outboxURL: URL { root.appendingPathComponent(Self.outboxName) }
+
+    func loadOutbox() -> [QueuedMail] {
+        guard let data = try? Data(contentsOf: outboxURL) else { return [] }
+        return (try? JSONDecoder().decode([QueuedMail].self, from: data)) ?? []
+    }
+
+    func saveOutbox(_ list: [QueuedMail]) -> Bool {
+        do {
+            try JSONEncoder().encode(list).write(to: outboxURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    // MARK: - UIDVALIDITY
+
+    private var validityURL: URL { root.appendingPathComponent("uidvalidity.json") }
+
+    private func loadValidity() -> [String: UInt32] {
+        guard let data = try? Data(contentsOf: validityURL) else { return [:] }
+        return (try? JSONDecoder().decode([String: UInt32].self, from: data)) ?? [:]
+    }
+
+    /// De nummering waar de bewaarde berichten van deze map bij horen.
+    func uidValidity(_ mailbox: String) -> UInt32? { loadValidity()[mailbox] }
+
+    func setUIDValidity(_ value: UInt32, mailbox: String) {
+        var all = loadValidity()
+        guard value != 0, all[mailbox] != value else { return }
+        all[mailbox] = value
+        if let data = try? JSONEncoder().encode(all) { try? data.write(to: validityURL, options: .atomic) }
+    }
+
+    /// Gooit de bewaarde berichten van één map weg (na hernummeren door de server).
+    func removeBodies(_ mailbox: String) {
+        let dir = root.appendingPathComponent("berichten")
+        let prefix = mailbox.replacingOccurrences(of: "/", with: "_") + "-"
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] where name.hasPrefix(prefix) && name.hasSuffix(".eml") {
+            guard UInt32(name.dropFirst(prefix.count).dropLast(4)) != nil else { continue }
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(name))
+        }
+    }
+
+    // MARK: - Agenda
+
+    private var calendarURL: URL { root.appendingPathComponent("agenda.json") }
+
+    func loadCalendar() -> CalendarSnapshot? {
+        (try? Data(contentsOf: calendarURL)).flatMap { try? JSONDecoder().decode(CalendarSnapshot.self, from: $0) }
+    }
+
+    func saveCalendar(_ snapshot: CalendarSnapshot) {
+        if let data = try? JSONEncoder().encode(snapshot) {
+            try? data.write(to: calendarURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+    }
+
+    /// Wist de kopie van dit account (de submappen van andere accounts blijven staan). De
+    /// verzendwachtrij is geen kopie maar het enige exemplaar, en blijft dus staan.
     func removeAll() {
         let items = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        for item in items where item.lastPathComponent != "accounts" {
+        for item in items where item.lastPathComponent != "accounts" && item.lastPathComponent != Self.outboxName {
             try? FileManager.default.removeItem(at: item)
         }
         try? FileManager.default.createDirectory(at: root.appendingPathComponent("berichten"), withIntermediateDirectories: true)

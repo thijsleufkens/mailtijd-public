@@ -1,7 +1,7 @@
 import SwiftUI
 import MailtijdKit
 
-/// Ingeplande berichten die nog verstuurd moeten worden ("Uitgaand").
+/// Berichten die nog verstuurd moeten worden: ingepland, of blijven staan na een fout ("Uitgaand").
 struct OutboxView: View {
     @Environment(AppModel.self) private var app
 
@@ -19,6 +19,15 @@ struct OutboxView: View {
                     Text(item.sendAt.formatted(date: .abbreviated, time: .shortened))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    if let problem = item.problem {
+                        Label(problem, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Verstuur nu") { app.mail.sendNow(item) }
+                            .buttonStyle(.borderless)
+                            .font(.caption)
+                    }
                 }
                 Spacer(minLength: 8)
                 Button(role: .destructive) {

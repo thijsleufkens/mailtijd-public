@@ -41,7 +41,7 @@ enum Fmt {
         if cal.isDateInToday(d) { return d.formatted(date: .omitted, time: .shortened) }
         if cal.isDateInYesterday(d) { return "Gisteren" }
         if let days = cal.dateComponents([.day], from: d, to: now).day, days < 7 {
-            return d.formatted(.dateTime.weekday(.wide)).capitalized
+            return d.formatted(.dateTime.weekday(.wide)).firstUppercased
         }
         if cal.component(.year, from: d) == cal.component(.year, from: now) {
             return d.formatted(.dateTime.day().month(.abbreviated))
@@ -54,7 +54,7 @@ enum Fmt {
         if cal.isDateInToday(d) { return "Vandaag" }
         if cal.isDateInYesterday(d) { return "Gisteren" }
         if cal.isDateInTomorrow(d) { return "Morgen" }
-        return d.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalized
+        return d.formatted(.dateTime.weekday(.wide).day().month(.wide)).firstUppercased
     }
 
     static func timeRange(_ o: EventOccurrence) -> String {
@@ -73,6 +73,11 @@ enum Fmt {
     static func size(_ bytes: Int) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
     }
+}
+
+extension String {
+    /// "maandag 21 december" → "Maandag 21 december" (`capitalized` maakt er ook "December" van).
+    var firstUppercased: String { prefix(1).uppercased() + dropFirst() }
 }
 
 extension Color {

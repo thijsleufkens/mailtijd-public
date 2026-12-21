@@ -28,34 +28,49 @@ jobs:
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           xcodebuild -version | tee versie.log
 
+      # Elke stap draait, ook als een eerdere faalt (dan staat alles in de log), en een
+      # fout maakt de run rood.
       - name: Pakkettests
+        if: ${{ !cancelled() }}
+        shell: bash
         run: swift test 2>&1 | tee pakket.log
-        continue-on-error: true
+
+      - name: Tests van de mail-agent
+        if: ${{ !cancelled() }}
+        shell: bash
+        working-directory: mail-agent
+        run: python3 -m unittest 2>&1 | tee ../agent.log
 
       - name: Project genereren
+        if: ${{ !cancelled() }}
+        shell: bash
         run: xcodegen generate 2>&1 | tee xcodegen.log
 
       - name: macOS
+        if: ${{ !cancelled() }}
         run: |
-          set -o pipefail
+          status=0
           xcodebuild -project Mailtijd.xcodeproj -scheme Mailtijd-macOS -destination 'generic/platform=macOS' \
-            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee macos.log | grep -E "error:|warning: .*(will be an error|unavailable)|BUILD" || true
-        continue-on-error: true
+            CODE_SIGNING_ALLOWED=NO build > macos.log 2>&1 || status=$?
+          grep -E "error:|warning: .*(will be an error|unavailable)|BUILD" macos.log || true
+          exit $status
 
       - name: iOS
+        if: ${{ !cancelled() }}
         run: |
-          set -o pipefail
+          status=0
           xcodebuild -project Mailtijd.xcodeproj -scheme Mailtijd-iOS -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee ios.log | grep -E "error:|BUILD" || true
-        continue-on-error: true
+            CODE_SIGNING_ALLOWED=NO build > ios.log 2>&1 || status=$?
+          grep -E "error:|BUILD" ios.log || true
+          exit $status
 
       - name: Log publiceren
         if: always()
         run: |
           mkdir -p /tmp/log
-          for f in versie pakket xcodegen macos ios; do
+          for f in versie pakket agent xcodegen macos ios; do
             [ -f "$f.log" ] || continue
-            grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)|Test run|✘|passed|failed" "$f.log" | sort -u | head -400 > "/tmp/log/$f-samenvatting.txt" || true
+            grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)|Test run|✘|passed|failed|^Ran |^OK|^FAILED" "$f.log" | sort -u | head -400 > "/tmp/log/$f-samenvatting.txt" || true
             tail -c 400000 "$f.log" > "/tmp/log/$f.log"
           done
           echo "${GITHUB_SHA} ${GITHUB_REF_NAME} $(date -u +%FT%TZ)" > /tmp/log/COMMIT

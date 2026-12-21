@@ -2,43 +2,6 @@ import Foundation
 import Observation
 import MailtijdKit
 
-/// Eén IMAP-verbinding die zichzelf herstelt. Alle commando's lopen hierdoor.
-actor IMAPSession {
-    private var client: IMAPClient?
-    private let settings: @Sendable () -> (Endpoint, MailCredentials)
-
-    init(settings: @escaping @Sendable () -> (Endpoint, MailCredentials)) {
-        self.settings = settings
-    }
-
-    /// Voert `work` uit; bij een netwerk- of protocolfout één keer opnieuw met een verse verbinding.
-    func run<T: Sendable>(_ work: @Sendable (IMAPClient) async throws -> T) async throws -> T {
-        do {
-            return try await work(try await connected())
-        } catch let e as IMAPError {
-            if case .no = e { throw e } // inhoudelijke weigering: niet opnieuw proberen
-            client = nil
-            return try await work(try await connected())
-        } catch {
-            client = nil
-            return try await work(try await connected())
-        }
-    }
-
-    private func connected() async throws -> IMAPClient {
-        if let client { return client }
-        let (endpoint, creds) = settings()
-        let c = try await IMAPClient.connect(endpoint: endpoint, credentials: creds, connector: NetworkConnector())
-        client = c
-        return c
-    }
-
-    func disconnect() async {
-        if let client { await client.logout() }
-        client = nil
-    }
-}
-
 enum MailAction: Equatable {
     case archive, trash, markRead(Bool), flag(Bool), move(String)
 }
@@ -70,10 +33,17 @@ final class MailStore {
     var snoozed: [String: Date] = [:]
     /// Message-ID's die net uit snooze terugkwamen (bovenaan tonen).
     var returnedFromSnooze: Set<String> = []
-    /// Bericht dat over een paar seconden verstuurd wordt (ongedaan te maken).
-    var pendingSend: PendingSend?
-    /// Ingeplande berichten.
-    var outbox: [ScheduledMail] = []
+    /// Alles wat nog verstuurd moet worden: in de bedenktijd, ingepland of mislukt.
+    /// Kopie van `queue`, voor de schermen.
+    var outbox: [QueuedMail] = []
+    /// Opstelvensters bij berichten in de bedenktijd, om verder te schrijven na terughalen.
+    var sendContexts: [UUID: ComposeContext] = [:]
+    @ObservationIgnored private(set) var queue: SendQueue!
+    @ObservationIgnored var queueTimer: Task<Void, Never>?
+    @ObservationIgnored var isWaking = false
+    @ObservationIgnored private var refreshing: Task<Void, Never>?
+    /// Verplaatste berichten per map: een verversing die al liep mag ze niet terugzetten.
+    @ObservationIgnored private var movedAway: [String: Set<UInt32>] = [:]
     /// Openstaande facturen ($MT_admin zonder $MT_geboekt) uit inbox en archief.
     var adminItems: [AdminItem] = []
     /// Of de administratie nu van de server wordt opgehaald.
@@ -103,13 +73,14 @@ final class MailStore {
         cache = DiskCache(account: accountID)
         correspondents = Set(UserDefaults.standard.stringArray(forKey: accountID == AccountSettings.firstID ? "mailtijd.correspondenten" : "mailtijd.correspondenten.\(accountID)") ?? [])
         snoozed = (UserDefaults.standard.dictionary(forKey: accountID == AccountSettings.firstID ? "mailtijd.snooze" : "mailtijd.snooze.\(accountID)") as? [String: Date]) ?? [:]
-        outbox = ScheduledMail.load(cache)
         let provider = Self.makeProvider(accountID, account)
-        session = IMAPSession(settings: provider)
+        session = IMAPSession(connector: NetworkConnector(), settings: provider)
         mailboxes = cache.loadMailboxes()
         for box in mailboxes where box.role == .inbox {
             messages[box.path] = cache.loadList(box.path)
         }
+        queue = makeQueue()
+        outbox = queue.items
     }
 
     private static func makeProvider(_ id: String, _ account: @escaping () -> AccountSettings) -> @Sendable () -> (Endpoint, MailCredentials) {
@@ -119,11 +90,13 @@ final class MailStore {
         return { snapshot.read() }
     }
 
-    /// Opnieuw verbinden na het wijzigen van de instellingen.
+    /// Opnieuw verbinden na het wijzigen van de instellingen. Wat nog verstuurd moet worden blijft staan.
     func reset() async {
         idleTask?.cancel()
         await session.disconnect()
-        session = IMAPSession(settings: Self.makeProvider(accountID, account))
+        await refreshing?.value // een verversing van de oude instellingen mag niets meer terugschrijven
+        movedAway = [:]
+        session = IMAPSession(connector: NetworkConnector(), settings: Self.makeProvider(accountID, account))
         messages = [:]
         mailboxes = []
         adminItems = []
@@ -152,7 +125,18 @@ final class MailStore {
 
     // MARK: - Verversen
 
+    /// Alles verversen. Loopt er al een, dan wacht je op die.
     func refreshAll() async {
+        if let refreshing { return await refreshing.value }
+        let task = Task {
+            await performRefreshAll()
+            refreshing = nil
+        }
+        refreshing = task
+        await task.value
+    }
+
+    private func performRefreshAll() async {
         guard account().isComplete else { return }
         isRefreshing = true
         defer { isRefreshing = false }
@@ -162,7 +146,7 @@ final class MailStore {
             cache.saveMailboxes(boxes)
             if let inbox { try await refresh(inbox.path) }
             await wakeSnoozed()
-            await flushOutbox()
+            await queue.flush()
             await learnCorrespondents()
             lastError = nil
             lastRefresh = Date()
@@ -173,57 +157,25 @@ final class MailStore {
 
     func refresh(_ mailbox: String) async throws {
         preload(mailbox)
-        let current = list(mailbox)
-        let fresh: [MessageSummary]
-        if let maxUID = current.map(\.uid).max(), current.count >= 20 {
-            let newer = try await session.run { try await $0.fetchNewer(mailbox: mailbox, than: maxUID) }
-            // Vlaggen en verwijderingen van wat we al hebben bijwerken
-            let minUID = current.map(\.uid).min() ?? 1
-            let flags = try await session.run { try await $0.fetchFlags(mailbox: mailbox, uids: minUID...maxUID) }
-            var kept = current.compactMap { m -> MessageSummary? in
-                guard let f = flags[m.uid] else { return nil }
-                var copy = m
-                copy.flags = f
-                return copy
-            }
-            kept.append(contentsOf: newer)
-            fresh = kept.sorted { $0.date > $1.date }
-        } else {
-            fresh = try await session.run { try await $0.fetchRecent(mailbox: mailbox, limit: 150) }
+        let result = try await MailboxSync.refresh(mailbox: mailbox, current: list(mailbox), knownValidity: cache.uidValidity(mailbox),
+                                                   fullLoadLimit: Self.fullLoadLimit, session: session)
+        if result.renumbered {
+            cache.removeBodies(mailbox)
+            movedAway[mailbox] = nil
         }
-        var complete = fresh
-        // Wat staat er echt op de server? Kleine mappen vullen we aan tot alles er is;
-        // van grote mappen onthouden we alleen hoeveel er zijn.
-        let all = try await session.run { try await $0.allUIDs(mailbox: mailbox) }
-        serverCount[mailbox] = all.count
-        let onServer = Set(all)
-        complete.removeAll { !onServer.contains($0.uid) }
-        if all.count <= Self.fullLoadLimit {
-            let have = Set(complete.map(\.uid))
-            let missing = all.filter { !have.contains($0) }
-            for start in stride(from: 0, to: missing.count, by: 300) {
-                let chunk = Array(missing[start..<min(start + 300, missing.count)])
-                complete += try await session.run { try await $0.fetchSummaries(mailbox: mailbox, uids: chunk) }
-            }
-            complete.sort { $0.date > $1.date }
-        }
-        var withPreviews = complete
+        cache.setUIDValidity(result.uidValidity, mailbox: mailbox)
+        var fresh = result.messages
         // Previews ophalen voor berichten zonder (server zonder PREVIEW-extensie)
-        let missing = withPreviews.prefix(40).filter { $0.preview == nil }
-        for m in missing {
-            if let body = try? await self.body(for: m), let i = withPreviews.firstIndex(where: { $0.id == m.id }) {
-                withPreviews[i].preview = ParsedMessage.parse(body).preview
+        for m in fresh.prefix(40) where m.preview == nil {
+            if let body = try? await self.body(for: m), let i = fresh.firstIndex(where: { $0.id == m.id }) {
+                fresh[i].preview = ParsedMessage.parse(body).preview
             }
         }
-        messages[mailbox] = withPreviews
-        if all.count > Self.fullLoadLimit {
-            // Niet alles is geladen: het aantal ongelezen komt van de server.
-            unread[mailbox] = (try? await session.run { try await $0.unseenUIDs(mailbox: mailbox) })?.count
-                ?? withPreviews.filter { !$0.isSeen }.count
-        } else {
-            unread[mailbox] = withPreviews.filter { !$0.isSeen }.count
-        }
-        cache.saveList(withPreviews, mailbox: mailbox)
+        if let moved = movedAway[mailbox] { fresh.removeAll { moved.contains($0.uid) } }
+        messages[mailbox] = fresh
+        serverCount[mailbox] = result.serverCount
+        unread[mailbox] = result.serverCount > Self.fullLoadLimit ? result.unread : fresh.filter { !$0.isSeen }.count
+        cache.saveList(fresh, mailbox: mailbox)
         // Bij de inbox meteen ook "wacht op antwoord" bijwerken (voor Vandaag).
         if mailbox == inbox?.path { await loadWaiting() }
     }
@@ -313,6 +265,7 @@ final class MailStore {
         switch action {
         case .archive, .trash, .move:
             messages[box] = before.filter { !uids.contains($0.uid) }
+            movedAway[box, default: []].formUnion(uids)
         case .markRead(let r):
             update(box, uids) { if r { $0.flags.insert("\\Seen") } else { $0.flags.remove("\\Seen") } }
         case .flag(let f):
@@ -342,6 +295,7 @@ final class MailStore {
             }
             cache.saveList(messages[box] ?? [], mailbox: box)
         } catch {
+            movedAway[box]?.subtract(uids)
             messages[box] = before
             unread[box] = before.filter { !$0.isSeen }.count
             lastError = Self.describe(error)
@@ -387,6 +341,9 @@ final class MailStore {
         do {
             let uids = try await session.run { try await $0.search(mailbox: mailbox, text: q) }
             let limited = Array(uids.prefix(100))
+            // Een map die nog niet ververst is kan intussen hernummerd zijn.
+            let validity = try await session.run { try await $0.select(mailbox) }.uidValidity
+            if MailboxSync.isRenumbered(known: cache.uidValidity(mailbox), now: validity) { try await refresh(mailbox) }
             return try await session.run { try await $0.fetchSummaries(mailbox: mailbox, uids: limited) }
         } catch {
             lastError = Self.describe(error)
@@ -409,12 +366,17 @@ final class MailStore {
         guard let pw = password else { throw MailtijdError.noPassword }
         let (bytes, _) = MessageBuilder.build(message)
         try await SMTPClient.send(message: bytes, from: acc.email, recipients: message.envelopeRecipients, endpoint: acc.smtpEndpoint, credentials: MailCredentials(username: acc.login, password: pw), connector: NetworkConnector())
-        // Kopie in Verzonden (Soverin doet dat niet zelf; Gmail wel, dan zou hij dubbel staan)
-        if !acc.isGmail, let sent = mailbox(.sent)?.path {
+        await afterSending(bytes, inReplyTo: message.inReplyTo)
+    }
+
+    /// Kopie in Verzonden (Soverin doet dat niet zelf; Gmail wel, dan zou hij dubbel staan)
+    /// en het origineel als beantwoord markeren.
+    func afterSending(_ bytes: [UInt8], inReplyTo: String?) async {
+        if !account().isGmail, let sent = mailbox(.sent)?.path {
             _ = try? await session.run { try await $0.append(mailbox: sent, message: bytes, flags: ["\\Seen"]) }
         }
-        if let replied = message.inReplyTo, let inbox = inbox?.path,
-           let original = list(inbox).first(where: { $0.messageID == replied }) {
+        if let inReplyTo, let inbox = inbox?.path,
+           let original = list(inbox).first(where: { $0.messageID == inReplyTo }) {
             _ = try? await session.run { try await $0.setFlags(mailbox: inbox, uids: [original.uid], add: true, flags: ["\\Answered"]) }
             update(inbox, [original.uid]) { $0.flags.insert("\\Answered") }
         }
@@ -444,7 +406,7 @@ final class MailStore {
                         let changed = try await watcher.waitForChanges(mailbox: "INBOX")
                         if changed, let self {
                             try? await self.refresh(self.inbox?.path ?? "INBOX")
-                            await Notifier.newMail(in: self.list(self.inbox?.path ?? "INBOX"), enabled: self.account().notifyNewMail)
+                            await self.notifyNewMail()
                         }
                     }
                     await watcher.logout()
@@ -454,6 +416,11 @@ final class MailStore {
                 }
             }
         }
+    }
+
+    /// Meldt nieuwe mail in de inbox en werkt het badge-getal bij.
+    func notifyNewMail() async {
+        await Notifier.newMail(in: list(inbox?.path ?? "INBOX"), account: accountID, enabled: account().notifyNewMail)
     }
 
     func stopWatching() {
@@ -486,6 +453,8 @@ final class MailStore {
         case NetError.connectionClosed: return "Verbinding verbroken."
         case SMTPError.authenticationFailed: return "Inloggen voor verzenden mislukt. Klopt het app-wachtwoord?"
         case SMTPError.recipientRejected(let r, _): return "Adres geweigerd: \(r)"
+        case SMTPError.deliveryUncertain: return SendQueue.uncertain
+        case SMTPError.unexpectedReply(_, let t): return "De mailserver weigerde het bericht: \(t)"
         case let e as MailtijdError: return e.description
         default: return error.localizedDescription
         }

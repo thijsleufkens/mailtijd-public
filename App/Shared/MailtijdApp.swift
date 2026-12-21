@@ -6,7 +6,10 @@ import BackgroundTasks
 
 @main
 struct MailtijdApp: App {
-    @State private var app = AppModel()
+    @State private var app = AppModel.shared
+    #if os(macOS)
+    @NSApplicationDelegateAdaptor(QuitGuard.self) private var quitGuard
+    #endif
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
@@ -17,12 +20,12 @@ struct MailtijdApp: App {
                 .onChange(of: phase) { _, new in
                     switch new {
                     case .active:
-                        app.mail.startWatching()
-                        Task { await app.mail.refreshAll() }
+                        Task { await app.becameActive() }
                     case .background:
                         #if os(iOS)
-                        app.mail.stopWatching()
+                        for a in app.readyAccounts { app.store(a.id).stopWatching() }
                         BackgroundRefresh.schedule()
+                        BackgroundRefresh.finishSending(app)
                         #endif
                     default:
                         break
@@ -104,12 +107,52 @@ enum BackgroundRefresh {
 
     static func run() async {
         schedule()
-        let model = AppModel()
+        let model = AppModel.shared
         guard !model.needsOnboarding else { return }
-        await model.mail.refreshAll()
-        if let inbox = model.mail.inbox?.path {
-            await Notifier.newMail(in: model.mail.list(inbox), enabled: model.account.notifyNewMail)
+        await withTaskGroup(of: Void.self) { group in
+            for a in model.readyAccounts {
+                let s = model.store(a.id)
+                group.addTask { @MainActor in
+                    await s.refreshAll()
+                    await s.notifyNewMail()
+                }
+            }
         }
+    }
+
+    /// Wat in de bedenktijd zit nog versturen voordat iOS de app stillegt.
+    static func finishSending(_ app: AppModel) {
+        guard app.hasPendingSends else { return }
+        var id = UIBackgroundTaskIdentifier.invalid
+        func end() {
+            guard id != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(id)
+            id = .invalid
+        }
+        id = UIApplication.shared.beginBackgroundTask(withName: "Mail versturen") { end() }
+        Task {
+            await app.sendPendingNow()
+            end()
+        }
+    }
+}
+#endif
+
+#if os(macOS)
+/// Verstuurt bij afsluiten eerst wat nog in de bedenktijd zit (hooguit 15 seconden wachten;
+/// lukt het niet, dan staat het in de wachtrij voor de volgende start).
+final class QuitGuard: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard AppModel.shared.hasPendingSends else { return .terminateNow }
+        var replied = false
+        func reply() {
+            guard !replied else { return }
+            replied = true
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        Task { await AppModel.shared.sendPendingNow(); reply() }
+        Task { try? await Task.sleep(for: .seconds(15)); reply() }
+        return .terminateLater
     }
 }
 #endif

@@ -13,7 +13,6 @@ public struct MailCredentials: Sendable, Codable, Hashable {
 /// Wat de app met IMAP doet, zonder protocoldetails.
 public actor IMAPClient {
     public let connection: IMAPConnection
-    public private(set) var selected: String?
 
     public init(connection: IMAPConnection) {
         self.connection = connection
@@ -106,26 +105,7 @@ public actor IMAPClient {
     }
 
     public func select(_ mailbox: String, readOnly: Bool = false) async throws -> MailboxStatus {
-        let resp = try await connection.execute("\(readOnly ? "EXAMINE" : "SELECT") \(Self.mailboxArg(mailbox))")
-        selected = mailbox
-        var status = MailboxStatus(exists: 0, uidValidity: 0, uidNext: nil, unseen: nil)
-        for u in resp.untagged {
-            switch u {
-            case .exists(let n): status.exists = n
-            case .condition(_, let code?, _):
-                let parts = code.split(separator: " ")
-                if parts.count == 2, let v = UInt32(parts[1]) {
-                    switch parts[0].uppercased() {
-                    case "UIDVALIDITY": status.uidValidity = v
-                    case "UIDNEXT": status.uidNext = v
-                    case "UNSEEN": status.unseen = Int(v)
-                    default: break
-                    }
-                }
-            default: break
-            }
-        }
-        return status
+        try await connection.select(mailbox, readOnly: readOnly)
     }
 
     /// Map aanmaken; bestaat hij al, dan is dat ook goed.
@@ -139,10 +119,7 @@ public actor IMAPClient {
 
     /// Map verwijderen. De server weigert dat meestal als er nog submappen zijn.
     public func deleteMailbox(_ path: String) async throws {
-        if selected == path {
-            _ = try? await connection.execute("CLOSE")
-            selected = nil
-        }
+        await connection.closeMailbox(path)
         _ = try await connection.execute("DELETE \(Self.mailboxArg(path))")
     }
 
@@ -157,8 +134,7 @@ public actor IMAPClient {
 
     /// Alle UID's in een map.
     public func allUIDs(mailbox: String) async throws -> [UInt32] {
-        if selected != mailbox { _ = try await select(mailbox) }
-        let resp = try await connection.execute("UID SEARCH ALL")
+        let resp = try await connection.execute(in: mailbox, "UID SEARCH ALL")
         var uids: [UInt32] = []
         for u in resp.untagged {
             if case .search(let ns) = u { uids.append(contentsOf: ns.map { UInt32($0) }) }
@@ -168,8 +144,7 @@ public actor IMAPClient {
 
     /// UID's van ongelezen berichten in een map.
     public func unseenUIDs(mailbox: String) async throws -> [UInt32] {
-        if selected != mailbox { _ = try await select(mailbox) }
-        let resp = try await connection.execute("UID SEARCH UNSEEN")
+        let resp = try await connection.execute(in: mailbox, "UID SEARCH UNSEEN")
         var uids: [UInt32] = []
         for u in resp.untagged {
             if case .search(let ns) = u { uids.append(contentsOf: ns.map { UInt32($0) }) }
@@ -193,24 +168,28 @@ public actor IMAPClient {
 
     /// De nieuwste `limit` berichten van de geselecteerde map, nieuwste eerst.
     public func fetchRecent(mailbox: String, limit: Int) async throws -> [MessageSummary] {
-        let status = try await select(mailbox)
-        guard status.exists > 0 else { return [] }
-        let from = max(1, status.exists - limit + 1)
-        return try await fetchSummaries(set: "\(from):*", byUID: false, mailbox: mailbox)
+        let items = await fetchItems()
+        let resp = try await connection.execute(in: mailbox, reselect: true) { status in
+            guard status.exists > 0 else { return nil }
+            return [.text("FETCH \(max(1, status.exists - limit + 1)):* (\(items))")]
+        }
+        return Self.summaries(from: resp, mailbox: mailbox)
     }
 
     /// Berichten met UID groter dan `uid` (voor verversen).
     public func fetchNewer(mailbox: String, than uid: UInt32) async throws -> [MessageSummary] {
-        _ = try await select(mailbox)
-        let all = try await fetchSummaries(set: "\(uid + 1):*", byUID: true, mailbox: mailbox)
+        let items = await fetchItems()
+        let resp = try await connection.execute(in: mailbox, reselect: true) { _ in
+            [.text("UID FETCH \(uid + 1):* (\(items))")]
+        }
+        let all = Self.summaries(from: resp, mailbox: mailbox)
         // "n:*" geeft altijd minstens het laatste bericht, ook als dat ouder is
         return all.filter { $0.uid > uid }
     }
 
     /// Alleen de vlaggen, om lees-/sterstatus van gecachte berichten bij te werken.
     public func fetchFlags(mailbox: String, uids: ClosedRange<UInt32>) async throws -> [UInt32: Set<String>] {
-        if selected != mailbox { _ = try await select(mailbox) }
-        let resp = try await connection.execute("UID FETCH \(uids.lowerBound):\(uids.upperBound) (UID FLAGS)")
+        let resp = try await connection.execute(in: mailbox, "UID FETCH \(uids.lowerBound):\(uids.upperBound) (UID FLAGS)")
         var out: [UInt32: Set<String>] = [:]
         for u in resp.untagged {
             guard case .fetch(_, let a) = u, let uid = a["UID"]?.asInt else { continue }
@@ -219,15 +198,18 @@ public actor IMAPClient {
         return out
     }
 
-    func fetchSummaries(set: String, byUID: Bool, mailbox: String) async throws -> [MessageSummary] {
+    /// Wat we per bericht voor de lijst ophalen.
+    private func fetchItems() async -> String {
         let preview = await connection.hasCapability("PREVIEW")
-        var items = "UID FLAGS INTERNALDATE RFC822.SIZE ENVELOPE BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (\(Self.hintHeaders.joined(separator: " ")))]"
-        if preview { items += " PREVIEW" }
-        let resp = try await connection.execute("\(byUID ? "UID " : "")FETCH \(set) (\(items))")
+        return "UID FLAGS INTERNALDATE RFC822.SIZE ENVELOPE BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (\(Self.hintHeaders.joined(separator: " ")))]"
+            + (preview ? " PREVIEW" : "")
+    }
+
+    static func summaries(from resp: IMAPResponse?, mailbox: String) -> [MessageSummary] {
         var out: [MessageSummary] = []
-        for u in resp.untagged {
-            guard case .fetch(_, let a) = u, var s = Self.summary(from: a, mailbox: mailbox) else { continue }
-            Self.applyHints(&s, attributes: a)
+        for u in resp?.untagged ?? [] {
+            guard case .fetch(_, let a) = u, var s = summary(from: a, mailbox: mailbox) else { continue }
+            applyHints(&s, attributes: a)
             out.append(s)
         }
         return out.sorted { $0.date > $1.date }
@@ -339,8 +321,7 @@ public actor IMAPClient {
 
     /// Het volledige bericht, zonder het als gelezen te markeren.
     public func fetchRaw(mailbox: String, uid: UInt32) async throws -> [UInt8] {
-        if selected != mailbox { _ = try await select(mailbox) }
-        let resp = try await connection.execute("UID FETCH \(uid) (UID BODY.PEEK[])")
+        let resp = try await connection.execute(in: mailbox, "UID FETCH \(uid) (UID BODY.PEEK[])")
         for u in resp.untagged {
             if case .fetch(_, let a) = u, a["UID"]?.asInt == Int(uid), let body = a["BODY[]"]?.asBytes { return body }
         }
@@ -351,24 +332,22 @@ public actor IMAPClient {
 
     public func setFlags(mailbox: String, uids: [UInt32], add: Bool, flags: [String]) async throws {
         guard !uids.isEmpty else { return }
-        if selected != mailbox { _ = try await select(mailbox) }
         let set = Self.uidSet(uids)
-        _ = try await connection.execute("UID STORE \(set) \(add ? "+" : "-")FLAGS.SILENT (\(flags.joined(separator: " ")))")
+        _ = try await connection.execute(in: mailbox, "UID STORE \(set) \(add ? "+" : "-")FLAGS.SILENT (\(flags.joined(separator: " ")))")
     }
 
     public func move(mailbox: String, uids: [UInt32], to target: String) async throws {
         guard !uids.isEmpty else { return }
-        if selected != mailbox { _ = try await select(mailbox) }
         let set = Self.uidSet(uids)
         if await connection.hasCapability("MOVE") {
-            _ = try await connection.execute("UID MOVE \(set) \(Self.mailboxArg(target))")
+            _ = try await connection.execute(in: mailbox, "UID MOVE \(set) \(Self.mailboxArg(target))")
         } else {
-            _ = try await connection.execute("UID COPY \(set) \(Self.mailboxArg(target))")
-            _ = try await connection.execute("UID STORE \(set) +FLAGS.SILENT (\\Deleted)")
+            _ = try await connection.execute(in: mailbox, "UID COPY \(set) \(Self.mailboxArg(target))")
+            _ = try await connection.execute(in: mailbox, "UID STORE \(set) +FLAGS.SILENT (\\Deleted)")
             if await connection.hasCapability("UIDPLUS") {
-                _ = try await connection.execute("UID EXPUNGE \(set)")
+                _ = try await connection.execute(in: mailbox, "UID EXPUNGE \(set)")
             } else {
-                _ = try await connection.execute("EXPUNGE")
+                _ = try await connection.execute(in: mailbox, "EXPUNGE")
             }
         }
     }
@@ -383,10 +362,9 @@ public actor IMAPClient {
 
     /// Zoeken op de server in afzender, onderwerp en tekst. Geeft UID's, nieuwste eerst.
     public func search(mailbox: String, text query: String) async throws -> [UInt32] {
-        if selected != mailbox { _ = try await select(mailbox) }
-        let resp = try await connection.execute([.text("UID SEARCH CHARSET UTF-8 TEXT "), .literal(Array(query.utf8))])
+        let resp = try await connection.execute(in: mailbox) { _ in [.text("UID SEARCH CHARSET UTF-8 TEXT "), .literal(Array(query.utf8))] }
         var uids: [UInt32] = []
-        for u in resp.untagged {
+        for u in resp?.untagged ?? [] {
             if case .search(let ns) = u { uids.append(contentsOf: ns.map { UInt32($0) }) }
         }
         return uids.sorted(by: >)
@@ -394,10 +372,9 @@ public actor IMAPClient {
 
     /// UID's van berichten met deze Message-ID (bv. om een gearchiveerd bericht terug te vinden).
     public func uids(mailbox: String, messageID: String) async throws -> [UInt32] {
-        if selected != mailbox { _ = try await select(mailbox) }
-        let resp = try await connection.execute([.text("UID SEARCH CHARSET UTF-8 HEADER Message-ID "), .literal(Array(messageID.utf8))])
+        let resp = try await connection.execute(in: mailbox) { _ in [.text("UID SEARCH CHARSET UTF-8 HEADER Message-ID "), .literal(Array(messageID.utf8))] }
         var uids: [UInt32] = []
-        for u in resp.untagged {
+        for u in resp?.untagged ?? [] {
             if case .search(let ns) = u { uids.append(contentsOf: ns.map { UInt32($0) }) }
         }
         return uids.sorted()
@@ -406,16 +383,14 @@ public actor IMAPClient {
     /// Kopieert berichten naar een andere map (in Gmail: label erbij).
     public func copy(mailbox: String, uids: [UInt32], to target: String) async throws {
         guard !uids.isEmpty else { return }
-        if selected != mailbox { _ = try await select(mailbox) }
-        _ = try await connection.execute("UID COPY \(Self.uidSet(uids)) \(Self.mailboxArg(target))")
+        _ = try await connection.execute(in: mailbox, "UID COPY \(Self.uidSet(uids)) \(Self.mailboxArg(target))")
     }
 
     /// UID's met keyword `with` en zonder keyword `without` (bv. $MT_admin zonder $MT_geboekt).
     public func searchKeyword(mailbox: String, with keyword: String, without: String? = nil) async throws -> [UInt32] {
         func safe(_ k: String) -> Bool { !k.isEmpty && k.allSatisfy { $0.isLetter || $0.isNumber || "$_-".contains($0) } }
         guard safe(keyword), without.map(safe) ?? true else { throw IMAPError.protocolError("Ongeldig keyword") }
-        if selected != mailbox { _ = try await select(mailbox) }
-        let resp = try await connection.execute("UID SEARCH KEYWORD \(keyword)" + (without.map { " UNKEYWORD \($0)" } ?? ""))
+        let resp = try await connection.execute(in: mailbox, "UID SEARCH KEYWORD \(keyword)" + (without.map { " UNKEYWORD \($0)" } ?? ""))
         var uids: [UInt32] = []
         for u in resp.untagged {
             if case .search(let ns) = u { uids.append(contentsOf: ns.map { UInt32($0) }) }
@@ -425,18 +400,17 @@ public actor IMAPClient {
 
     public func fetchSummaries(mailbox: String, uids: [UInt32]) async throws -> [MessageSummary] {
         guard !uids.isEmpty else { return [] }
-        if selected != mailbox { _ = try await select(mailbox) }
-        return try await fetchSummaries(set: Self.uidSet(uids), byUID: true, mailbox: mailbox)
+        let resp = try await connection.execute(in: mailbox, "UID FETCH \(Self.uidSet(uids)) (\(await fetchItems()))")
+        return Self.summaries(from: resp, mailbox: mailbox)
     }
 
     /// Wacht op nieuwe post in de geselecteerde map (IDLE). Geeft true als er iets veranderde.
     public func waitForChanges(mailbox: String, timeout: Duration = .seconds(25 * 60)) async throws -> Bool {
-        if selected != mailbox { _ = try await select(mailbox) }
         guard await connection.hasCapability("IDLE") else {
             try await Task.sleep(for: .seconds(120))
             return true
         }
-        let events = try await connection.idle(timeout: timeout)
+        let events = try await connection.idle(in: mailbox, timeout: timeout)
         return events.contains {
             switch $0 {
             case .exists, .expunge, .fetch: return true

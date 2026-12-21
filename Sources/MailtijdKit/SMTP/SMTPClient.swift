@@ -4,6 +4,8 @@ public enum SMTPError: Error, Equatable, Sendable {
     case unexpectedReply(code: Int, text: String)
     case authenticationFailed(String)
     case recipientRejected(String, String)
+    /// De verbinding viel weg nadat de inhoud verstuurd was: misschien is het bericht aangekomen.
+    case deliveryUncertain
 }
 
 /// Minimale SMTP-submission-client (RFC 5321/4954) over impliciete TLS.
@@ -38,11 +40,18 @@ public actor SMTPClient {
         try await command("MAIL FROM:<\(from)>", expect: 250)
         for r in recipients {
             let (c, t) = try await commandReply("RCPT TO:<\(r)>")
+            if (400..<500).contains(c) { throw SMTPError.unexpectedReply(code: c, text: t) } // tijdelijk (greylisting)
             guard c == 250 || c == 251 else { throw SMTPError.recipientRejected(r, t) }
         }
         try await command("DATA", expect: 354)
-        try await stream.send(Self.dotStuff(message) + Array("\r\n.\r\n".utf8))
-        try await expect(250)
+        let reply: (Int, String)
+        do {
+            try await stream.send(Self.dotStuff(message) + Array("\r\n.\r\n".utf8))
+            reply = try await readReply()
+        } catch {
+            throw SMTPError.deliveryUncertain
+        }
+        guard reply.0 == 250 else { throw SMTPError.unexpectedReply(code: reply.0, text: reply.1) }
         _ = try? await commandReply("QUIT")
     }
 

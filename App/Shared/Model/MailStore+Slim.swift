@@ -1,37 +1,11 @@
 import Foundation
 import MailtijdKit
 
-/// Een bericht dat klaarstaat om te versturen, met een paar seconden om het terug te halen.
+/// Een bericht in de bedenktijd: nog een paar seconden terug te halen.
 struct PendingSend: Identifiable {
-    let id = UUID()
-    let message: OutgoingMessage
+    let id: UUID
     let context: ComposeContext
     let sendAt: Date
-}
-
-/// Ingepland bericht. Bewaard als kant-en-klaar RFC 5322-bericht, zodat het later zonder
-/// opstelscherm verstuurd kan worden.
-struct ScheduledMail: Codable, Identifiable, Hashable {
-    var id = UUID()
-    var sendAt: Date
-    var subject: String
-    var to: [String]
-    var recipients: [String]
-    var raw: Data
-    var inReplyTo: String?
-
-    private static func url(_ cache: DiskCache) -> URL {
-        cache.root.appendingPathComponent("uitgaand.json")
-    }
-
-    static func load(_ cache: DiskCache) -> [ScheduledMail] {
-        guard let d = try? Data(contentsOf: url(cache)) else { return [] }
-        return (try? JSONDecoder().decode([ScheduledMail].self, from: d)) ?? []
-    }
-
-    static func save(_ list: [ScheduledMail], _ cache: DiskCache) {
-        if let d = try? JSONEncoder().encode(list) { try? d.write(to: url(cache), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
-    }
 }
 
 extension MailStore {
@@ -111,27 +85,37 @@ extension MailStore {
     }
 
     /// Haalt berichten waarvan de snoozetijd voorbij is terug naar de inbox, ongelezen.
+    /// Lukt dat niet (geen netwerk), dan blijft de snooze staan en probeert hij het later weer.
     func wakeSnoozed(now: Date = Date()) async {
         let due = Set(snoozed.filter { $0.value <= now }.map(\.key))
-        guard !due.isEmpty, let inbox = inbox?.path else { return }
-        await moveBack(ids: due, to: inbox)
+        guard !due.isEmpty, !isWaking, let inbox = inbox?.path else { return }
+        isWaking = true
+        defer { isWaking = false }
+        guard await moveBack(ids: due, to: inbox) else { return }
         for id in due { snoozed[id] = nil }
         returnedFromSnooze.formUnion(due)
         saveSnoozed()
     }
 
-    private func moveBack(ids: Set<String>, to target: String) async {
+    /// True als het gelukt is (ook als een bericht al elders was teruggezet).
+    @discardableResult
+    private func moveBack(ids: Set<String>, to target: String) async -> Bool {
         let folder = ModifiedUTF7.encode(Self.snoozeFolder)
         do {
-            let list = try await session.run { try await $0.fetchRecent(mailbox: folder, limit: 200) }
-            let uids = list.filter { $0.messageID.map(ids.contains) ?? false }.map(\.uid)
-            guard !uids.isEmpty else { return }
-            try await session.run { try await $0.setFlags(mailbox: folder, uids: uids, add: false, flags: ["\\Seen"]) }
-            try await session.run { try await $0.move(mailbox: folder, uids: uids, to: target) }
-            try await refresh(target)
+            var uids: [UInt32] = []
+            for id in ids {
+                uids += try await session.run { try await $0.uids(mailbox: folder, messageID: id) }
+            }
+            guard !uids.isEmpty else { return true }
+            let found = uids
+            try await session.run { try await $0.setFlags(mailbox: folder, uids: found, add: false, flags: ["\\Seen"]) }
+            try await session.run { try await $0.move(mailbox: folder, uids: found, to: target) }
         } catch {
             lastError = Self.describe(error)
+            return false
         }
+        do { try await refresh(target) } catch { lastError = Self.describe(error) }
+        return true
     }
 
     private func saveSnoozed() {
@@ -158,68 +142,97 @@ extension MailStore {
         return out
     }
 
-    // MARK: - Versturen ongedaan maken
+    // MARK: - Verzendwachtrij
+
+    func makeQueue() -> SendQueue {
+        let cache = cache
+        let q = SendQueue(
+            items: cache.loadOutbox(),
+            save: { cache.saveOutbox($0) },
+            deliver: { [weak self] item in
+                guard let self else { throw CancellationError() }
+                let acc = self.account()
+                guard let pw = self.password else { throw MailtijdError.noPassword }
+                try await SMTPClient.send(message: Array(item.raw), from: acc.email, recipients: item.recipients, endpoint: acc.smtpEndpoint,
+                                          credentials: MailCredentials(username: acc.login, password: pw), connector: NetworkConnector())
+            },
+            delivered: { [weak self] item in await self?.afterSending(Array(item.raw), inReplyTo: item.inReplyTo) },
+            describe: { MailStore.describe($0) })
+        q.onChange = { [weak self] items in self?.queueChanged(items) }
+        return q
+    }
+
+    private func queueChanged(_ items: [QueuedMail]) {
+        // Nieuwe problemen één keer melden; daarna staan ze bij Uitgaand.
+        for item in items {
+            guard let problem = item.problem, outbox.first(where: { $0.id == item.id })?.problem != problem else { continue }
+            lastError = "'\(item.subject)' is nog niet verstuurd en staat in Uitgaand (Instellingen). \(problem)"
+        }
+        outbox = items
+        let ids = Set(items.map(\.id))
+        sendContexts = sendContexts.filter { ids.contains($0.key) }
+        armQueue()
+    }
+
+    /// Zet de wekker op het eerstvolgende bericht. Kijkt minstens elke 30 seconden op de klok,
+    /// zodat een Mac die sliep meteen bij is.
+    func armQueue() {
+        queueTimer?.cancel()
+        guard let due = queue.nextDue else { return }
+        queueTimer = Task { [weak self] in
+            while !Task.isCancelled, due > Date() {
+                try? await Task.sleep(for: .seconds(min(30, max(0.05, due.timeIntervalSinceNow))))
+            }
+            guard !Task.isCancelled else { return }
+            // Losse taak: een nieuwe wekker mag een lopende verzending niet afbreken.
+            Task { await self?.queue.flush() }
+        }
+    }
+
+    /// Het nieuwste bericht dat nog terug te halen is (voor de balk onderin).
+    var pendingSend: PendingSend? {
+        guard let item = outbox.last(where: { $0.isImmediate && $0.attemptedAt == nil && $0.problem == nil && sendContexts[$0.id] != nil }),
+              let context = sendContexts[item.id] else { return nil }
+        return PendingSend(id: item.id, context: context, sendAt: item.sendAt)
+    }
 
     /// Zet een bericht klaar; na `undoSendSeconds` gaat het echt weg, tenzij `cancelPendingSend`.
     func queueSend(_ message: OutgoingMessage, context: ComposeContext) {
         let delay = account().undoSendSeconds
-        guard delay > 0 else {
-            Task {
-                do { try await send(message) } catch { lastError = Self.describe(error) }
-            }
-            return
-        }
-        let pending = PendingSend(message: message, context: context, sendAt: Date().addingTimeInterval(TimeInterval(delay)))
-        pendingSend = pending
-        Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000_000)
-            guard let self, self.pendingSend?.id == pending.id else { return }
-            self.pendingSend = nil
-            do {
-                try await self.send(pending.message)
-            } catch {
-                self.lastError = "Niet verstuurd: " + Self.describe(error)
-            }
-        }
+        let item = queued(message, at: Date().addingTimeInterval(TimeInterval(delay)), immediate: true)
+        if delay > 0 { sendContexts[item.id] = context }
+        add(item)
     }
 
-    /// Haalt het bericht terug; geeft de opstelcontext terug om verder te schrijven.
-    func cancelPendingSend() -> ComposeContext? {
-        defer { pendingSend = nil }
-        return pendingSend?.context
+    /// Haalt een bericht in de bedenktijd terug; geeft de opstelcontext om verder te schrijven.
+    func cancelPendingSend(_ id: UUID) -> ComposeContext? {
+        let context = sendContexts[id]
+        guard queue.remove(id) != nil else { return nil }
+        return context
     }
 
-    // MARK: - Gepland verzenden
-
+    /// Gepland verzenden.
     func schedule(_ message: OutgoingMessage, at date: Date) {
+        add(queued(message, at: date, immediate: false))
+    }
+
+    func unschedule(_ item: QueuedMail) { queue.remove(item.id) }
+
+    /// "Verstuur nu" bij een bericht dat bleef staan.
+    func sendNow(_ item: QueuedMail) {
+        queue.release(item.id)
+        Task { await queue.flush() }
+    }
+
+    private func queued(_ message: OutgoingMessage, at date: Date, immediate: Bool) -> QueuedMail {
         let (bytes, _) = MessageBuilder.build(message)
-        outbox.append(ScheduledMail(sendAt: date, subject: message.subject, to: message.to.map(\.address), recipients: message.envelopeRecipients, raw: Data(bytes), inReplyTo: message.inReplyTo))
-        outbox.sort { $0.sendAt < $1.sendAt }
-        ScheduledMail.save(outbox, cache)
+        return QueuedMail(sendAt: date, subject: message.subject, to: message.to.map(\.address), recipients: message.envelopeRecipients,
+                          raw: Data(bytes), inReplyTo: message.inReplyTo, immediate: immediate)
     }
 
-    func unschedule(_ item: ScheduledMail) {
-        outbox.removeAll { $0.id == item.id }
-        ScheduledMail.save(outbox, cache)
-    }
-
-    /// Verstuurt wat aan de beurt is. Draait bij verversen en op de achtergrond; op iOS bepaalt
-    /// het systeem wanneer dat mag, dus een ingepland bericht kan iets later vertrekken.
-    func flushOutbox(now: Date = Date()) async {
-        let due = outbox.filter { $0.sendAt <= now }
-        guard !due.isEmpty, let pw = password else { return }
-        let acc = account()
-        for item in due {
-            do {
-                try await SMTPClient.send(message: Array(item.raw), from: acc.email, recipients: item.recipients, endpoint: acc.smtpEndpoint, credentials: MailCredentials(username: acc.login, password: pw), connector: NetworkConnector())
-                if let sent = mailbox(.sent)?.path {
-                    _ = try? await session.run { try await $0.append(mailbox: sent, message: Array(item.raw), flags: ["\\Seen"]) }
-                }
-                outbox.removeAll { $0.id == item.id }
-            } catch {
-                lastError = "Ingepland bericht '\(item.subject)' niet verstuurd: " + Self.describe(error)
-            }
+    private func add(_ item: QueuedMail) {
+        if !queue.add(item) {
+            lastError = "'\(item.subject)' kon niet op schijf bewaard worden. Laat Mailtijd open tot het verstuurd is."
         }
-        ScheduledMail.save(outbox, cache)
     }
 }

@@ -43,6 +43,10 @@ public actor IMAPConnection {
     private var busy = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
     public private(set) var capabilities: Set<String> = []
+    /// De map die nu open is, met wat de server er bij het openen over zei. Hoort bij de
+    /// verbinding en wijzigt alleen binnen het slot, zodat map en commando bij elkaar blijven.
+    public private(set) var selected: String?
+    private var status = MailboxStatus(exists: 0, uidValidity: 0, uidNext: nil, unseen: nil)
 
     public init(stream: ByteStream) {
         self.stream = stream
@@ -110,9 +114,73 @@ public actor IMAPConnection {
     public func execute(_ parts: [IMAPCommandPart]) async throws -> IMAPResponse {
         await acquire()
         defer { release() }
+        return try await executeLocked(parts)
+    }
+
+    /// Voert een commando uit in `mailbox`. Openen en uitvoeren gebeuren onder hetzelfde slot:
+    /// UID's gelden per map, dus een andere taak mag er nooit een SELECT tussen krijgen.
+    /// `command` krijgt de status van de map; geeft hij nil, dan gebeurt er verder niets.
+    @discardableResult
+    public func execute(in mailbox: String, reselect: Bool = false,
+                        _ command: @Sendable (MailboxStatus) -> [IMAPCommandPart]?) async throws -> IMAPResponse? {
+        await acquire()
+        defer { release() }
+        if reselect || selected != mailbox { try await selectLocked(mailbox) }
+        guard let parts = command(status) else { return nil }
+        return try await executeLocked(parts)
+    }
+
+    @discardableResult
+    public func execute(in mailbox: String, _ command: String) async throws -> IMAPResponse {
+        try await execute(in: mailbox) { _ in [.text(command)] } ?? IMAPResponse(untagged: [], code: nil, text: "")
+    }
+
+    /// Map openen (SELECT, of EXAMINE voor alleen lezen).
+    public func select(_ mailbox: String, readOnly: Bool = false) async throws -> MailboxStatus {
+        await acquire()
+        defer { release() }
+        try await selectLocked(mailbox, readOnly: readOnly)
+        return status
+    }
+
+    /// Sluit de map als hij open is (nodig vóór verwijderen).
+    public func closeMailbox(_ mailbox: String) async {
+        await acquire()
+        defer { release() }
+        guard selected == mailbox else { return }
+        selected = nil
+        _ = try? await executeLocked([.text("CLOSE")])
+    }
+
+    private func executeLocked(_ parts: [IMAPCommandPart]) async throws -> IMAPResponse {
         let tag = nextTag()
         try await sendParts(tag: tag, parts)
         return try await collect(tag: tag)
+    }
+
+    private func selectLocked(_ mailbox: String, readOnly: Bool = false) async throws {
+        selected = nil // mislukt SELECT, dan is er volgens RFC 3501 geen map meer open
+        let resp = try await executeLocked([.text("\(readOnly ? "EXAMINE" : "SELECT") \(IMAPQuote.quote(mailbox))")])
+        var st = MailboxStatus(exists: 0, uidValidity: 0, uidNext: nil, unseen: nil)
+        for u in resp.untagged {
+            switch u {
+            case .exists(let n): st.exists = n
+            case .condition(_, let code?, _):
+                let parts = code.split(separator: " ")
+                if parts.count == 2, let v = UInt32(parts[1]) {
+                    switch parts[0].uppercased() {
+                    case "UIDVALIDITY": st.uidValidity = v
+                    case "UIDNEXT": st.uidNext = v
+                    case "UNSEEN": st.unseen = Int(v)
+                    default: break
+                    }
+                }
+            default: break
+            }
+        }
+        status = st
+        // Alleen-lezen geopend telt niet als geopend: een wijziging moet dan opnieuw SELECTen.
+        if !readOnly { selected = mailbox }
     }
 
     private func nextTag() -> String {
@@ -191,9 +259,10 @@ public actor IMAPConnection {
 
     /// IDLE tot de server iets meldt (EXISTS/EXPUNGE/FETCH), tot `timeout`, of tot de taak
     /// geannuleerd wordt. Geeft de ontvangen meldingen terug. Er is altijd maar één lezer.
-    public func idle(timeout: Duration = .seconds(25 * 60)) async throws -> [IMAPUntagged] {
+    public func idle(in mailbox: String? = nil, timeout: Duration = .seconds(25 * 60)) async throws -> [IMAPUntagged] {
         await acquire()
         defer { release() }
+        if let mailbox, selected != mailbox { try await selectLocked(mailbox) }
         let tag = nextTag()
         try await stream.send(Array("\(tag) IDLE\r\n".utf8))
         let first = try await readRawResponse()

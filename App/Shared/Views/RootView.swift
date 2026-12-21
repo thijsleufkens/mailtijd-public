@@ -57,7 +57,7 @@ struct RootView: View {
         .overlay(alignment: .bottom) {
             if let store = app.sendingStore, let pending = store.pendingSend {
                 PendingSendBar(pending: pending) {
-                    if let ctx = store.cancelPendingSend() { app.composing = ctx }
+                    if let ctx = store.cancelPendingSend(pending.id) { app.composing = ctx }
                 }
                 .padding(.bottom, 70)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -365,7 +365,7 @@ struct PendingSendBar: View {
             HStack(spacing: 10) {
                 Image(systemName: "paperplane.fill")
                     .foregroundStyle(Color.accentColor)
-                Text("Versturen naar \(pending.message.to.first?.displayName ?? "…")")
+                Text("Versturen naar \(pending.context.to.first?.displayName ?? "…")")
                     .lineLimit(1)
                 Text("\(Int(left.rounded(.up)))")
                     .monospacedDigit()

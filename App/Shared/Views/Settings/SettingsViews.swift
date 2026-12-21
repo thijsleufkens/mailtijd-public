@@ -329,7 +329,7 @@ struct SettingsView: View {
                     Text("Nog geen agenda's gevonden.")
                         .foregroundStyle(.secondary)
                     Button("Zoek opnieuw") {
-                        Task { await app.calendar.loadCalendars() }
+                        Task { await app.calendar.load(force: true) }
                     }
                 }
             }

@@ -10,6 +10,8 @@ import UIKit
 /// Lokale meldingen. Er is geen pushserver: niets van je mail verlaat het apparaat.
 enum Notifier {
     private static let seenKey = "mailtijd.gemeld"
+    /// Ongelezen per account; het badge-getal is de som.
+    private static var unreadCounts: [String: Int] = [:]
 
     static func requestPermission() async {
         let center = UNUserNotificationCenter.current()
@@ -18,13 +20,16 @@ enum Notifier {
     }
 
     /// Meldt ongelezen berichten die nog niet gemeld zijn, en zet het badge-getal.
-    static func newMail(in list: [MessageSummary], enabled: Bool) async {
+    static func newMail(in list: [MessageSummary], account: String, enabled: Bool) async {
         let center = UNUserNotificationCenter.current()
         let unread = list.filter { !$0.isSeen }
-        try? await center.setBadgeCount(unread.count)
+        unreadCounts[account] = unread.count
+        try? await center.setBadgeCount(unreadCounts.values.reduce(0, +))
         guard enabled else { return }
+        // Elk account heeft een INBOX met eigen nummers; het eerste houdt de oude sleutels.
+        func key(_ m: MessageSummary) -> String { account == AccountSettings.firstID ? m.id : "\(account)|\(m.id)" }
         var seen = Set(UserDefaults.standard.stringArray(forKey: seenKey) ?? [])
-        let fresh = unread.filter { !seen.contains($0.id) && $0.date > Date().addingTimeInterval(-6 * 3600) }
+        let fresh = unread.filter { !seen.contains(key($0)) && $0.date > Date().addingTimeInterval(-6 * 3600) }
         for m in fresh.prefix(5) {
             let content = UNMutableNotificationContent()
             content.title = m.from.first?.displayName ?? "Nieuwe mail"
@@ -33,10 +38,17 @@ enum Notifier {
             content.sound = .default
             content.threadIdentifier = "mail"
             content.userInfo = ["mailbox": m.mailbox, "uid": Int(m.uid)]
-            try? await center.add(UNNotificationRequest(identifier: m.id, content: content, trigger: nil))
+            try? await center.add(UNNotificationRequest(identifier: key(m), content: content, trigger: nil))
         }
-        seen.formUnion(unread.map(\.id))
-        UserDefaults.standard.set(Array(seen.suffix(2000)), forKey: seenKey)
+        let old = seen.subtracting(unread.map(key))
+        seen = Set(unread.map(key)).union(old.prefix(2000)) // wat nu ongelezen is nooit vergeten
+        UserDefaults.standard.set(Array(seen), forKey: seenKey)
+    }
+
+    /// Account weggehaald: telt niet meer mee in het badge-getal.
+    static func forget(account: String) async {
+        unreadCounts[account] = nil
+        try? await UNUserNotificationCenter.current().setBadgeCount(unreadCounts.values.reduce(0, +))
     }
 
     /// Herinneringen voor afspraken in de komende 2 dagen (10 minuten vooraf).

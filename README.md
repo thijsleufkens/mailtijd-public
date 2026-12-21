@@ -25,14 +25,14 @@ mailserver, zonder tussenpartij.
   geblokkeerd, per afzender toe te staan; uitschrijflink als knop; citaten ingeklapt.
 - **Agenda**: weekstrook, dagweergave met tijdlijn, lijst; aanmaken, wijzigen, verwijderen
   (ook één voorkomen van een reeks); herhalingen, uitzonderingen, Windows-tijdzones uit de
-  Microsoft-import.
+  Microsoft-import. Ook offline te bekijken; ververst zichzelf elke tien minuten.
 - **Samen**: kaart "volgende afspraak" bovenaan de inbox met *Deelnemen*-knop (Teams, Meet,
   Zoom, Soverin Talk); uitnodigingen in mail accepteren in één tik, met antwoord aan de organisator.
 - **Vandaag** (zoals Things): afspraken van vandaag, belangrijk ongelezen, opvolgen en wat
   terugkomt uit snooze, op één rustig scherm.
 - **Wat Gmail en Outlook goed doen**, zonder server of AI: inbox gesplitst in Belangrijk/Overig
   (op basis van met wie je mailt, met "Altijd naar…"), gesprekken, snoozen, versturen ongedaan
-  maken (instelbaar), later versturen, zoekoperatoren (`van:`, `aan:`, `onderwerp:`, `bijlage`,
+  maken (instelbaar), later versturen (de wachtrij overleeft afsluiten en verstuurt nooit dubbel), zoekoperatoren (`van:`, `aan:`, `onderwerp:`, `bijlage`,
   `ongelezen`, `voor:`, `na:`).
 - **Snel** (zoals Notion/Linear): ⌘K-commandopalet; op de Mac Gmail-toetsen j/k/e/#/r/a/f/s/u/c/h//;
   afspraak in gewone taal ("vrijdag 10-11 review in Utrecht") met live voorbeeld.
@@ -100,7 +100,7 @@ Vul in `project.yml` je `DEVELOPMENT_TEAM` in (of kies het team in Xcode), kies 
 
 ```
 Sources/MailtijdKit/   protocollen, zonder afhankelijkheden (IMAP, SMTP, MIME, CalDAV, iCalendar)
-Tests/                 129 tests, waarvan 3 tegen echte Dovecot + Radicale
+Tests/                 143 tests, waarvan 3 tegen echte Dovecot + Radicale
 App/Shared/            SwiftUI-app (iOS + macOS)
 scripts/toets.sh       tests draaien op Linux in docker (zo werkt de agent op de VPS)
 scripts/integratie/    Dovecot + Radicale voor de integratietests
@@ -112,3 +112,7 @@ Zonder Xcode te openen: `scripts/mac-start.sh` bouwt de Mac-app (ad-hoc ondertek
 
 Tests op de Mac: `swift test`. Integratietests: `scripts/integratie/start.sh` en dan
 `MAILTIJD_NET=mailtijd-test MAILTIJD_IMAP_HOST=mailtijd-dovecot MAILTIJD_CALDAV_URL=http://mailtijd-radicale:5232/ scripts/toets.sh`.
+
+## Licentie
+
+[MIT](LICENSE)
