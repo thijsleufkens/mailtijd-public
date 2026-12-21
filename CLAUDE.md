@@ -19,13 +19,25 @@ toetsen. Qwen is een goede uitvoerder en een slechte beoordelaar: zijn eigen gro
 jouw tests en `scripts/mac-start.sh --bouw` beslissen.
 
 ```bash
+# Altijd eerst: xcode-select wijst naar de CommandLineTools, en die hebben geen XCTest.
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+
 # Mistral Vibe (Thijs' Mistral-abonnement), headless in een map:
 vibe -p "$(cat OPDRACHT.md)" --workdir ~/mailtijd-werk/<naam> --trust \
      --approval-policy accept-edits --max-turns 40 --time-limit 1800 --output-dir /tmp/vibe-<naam>
 
-# Qwen (gratis host-Qwen op Strongbad, via de tunnel op 127.0.0.1:8901):
-cd ~/mailtijd-werk/<naam> && opencode run "$(cat OPDRACHT.md)"
+# Qwen (gratis host-Qwen op Strongbad, via de tunnel op 127.0.0.1:8901). Altijd --agent werker:
+# de standaard-agent mag niet bewerken en leest dan alleen.
+curl -sf -m 5 http://127.0.0.1:8901/_proxy >/dev/null && \
+  cd ~/mailtijd-werk/<naam> && opencode run --agent werker "$(cat OPDRACHT.md)"
 ```
+
+- **Wat de bouwers zelf mogen draaien:** Vibe heeft in `accept-edits` alleen een allowlist
+  (`swift build`, `swift test`, `scripts/toets.sh`, `scripts/mac-start.sh --bouw`, `xcodegen`,
+  `git status/diff/log`); de werker van Qwen ongeveer hetzelfde. Laat ze dus met die
+  commando's toetsen, en zet in de opdracht welk commando. Andere shell wordt geweigerd: zo bedoeld.
+- **Qwen hangt zonder output?** Een request over een net verbroken tunnel blijft tot 10 min
+  hangen. Stop het proces en start opnieuw.
 
 - **Kern (`Sources/MailtijdKit`)**: geef de worker een werkmap (`scripts/werkmap.sh`), niet de
   repo. Daarna zelf de diff lezen en terugzetten.
