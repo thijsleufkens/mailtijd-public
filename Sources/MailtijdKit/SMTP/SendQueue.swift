@@ -36,6 +36,9 @@ public struct QueuedMail: Codable, Identifiable, Hashable, Sendable {
 
     public var isHeld: Bool { held == true }
     public var isImmediate: Bool { immediate == true }
+    /// Hoort bij Uitgaand: ingepland, of een gewone mail waarvan het versturen niet lukte. Mail die
+    /// alleen in zijn bedenktijd zit niet; die heeft zijn eigen balk.
+    public var isWaiting: Bool { !isImmediate || problem != nil || attempts != nil }
     var dueAt: Date { max(sendAt, retryAt ?? sendAt) }
 }
 

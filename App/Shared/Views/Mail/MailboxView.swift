@@ -21,22 +21,25 @@ struct MessageRow: View {
                         .frame(width: 11, height: 11)
                         .overlay(Circle().stroke(.background, lineWidth: 2))
                         .offset(x: -3, y: -3)
-                        .accessibilityHidden(true)
+                        .accessibilityElement()
+                        .accessibilityLabel("Ongelezen")
                 }
             }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(showsRecipient ? "Aan: \(person?.displayName ?? "")" : (person?.displayName ?? "(onbekend)"))
+                    Text(showsRecipient ? "Aan: \(person?.displayName ?? "(nog niemand)")" : (person?.displayName ?? "(onbekend)"))
                         .font(.body.weight(message.isSeen ? .regular : .semibold))
                         .lineLimit(1)
                     Spacer(minLength: 6)
                     if message.hasAttachments {
                         Image(systemName: "paperclip")
+                            .accessibilityLabel("Bijlage")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     if message.isFlagged {
                         Image(systemName: "flag.fill")
+                            .accessibilityLabel("Gemarkeerd")
                             .font(.caption)
                             .foregroundStyle(.orange)
                     }
@@ -48,6 +51,7 @@ struct MessageRow: View {
                 HStack(spacing: 4) {
                     if message.isAnswered {
                         Image(systemName: "arrowshape.turn.up.left.fill")
+                            .accessibilityLabel("Beantwoord")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -55,7 +59,7 @@ struct MessageRow: View {
                         .font(.subheadline.weight(message.isSeen ? .regular : .medium))
                         .lineLimit(1)
                 }
-                if let p = message.preview, !p.isEmpty {
+                if let p = message.preview.map(PreviewText.clean), !p.isEmpty {
                     Text(p)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -65,7 +69,6 @@ struct MessageRow: View {
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(message.isSeen ? [] : .isHeader)
     }
 }
 
@@ -80,6 +83,12 @@ struct ThreadRow: View {
     var messagesInBox: [MessageSummary] { thread.messages.filter { $0.mailbox == mailboxPath } }
     var isUnread: Bool { messagesInBox.contains { !$0.isSeen } }
 
+    /// In Verzonden en Concepten: aan wie, in plaats van steeds jezelf.
+    var recipientNames: String {
+        guard let first = latest.to.first else { return "Aan: (nog niemand)" }
+        return "Aan: \(first.displayName)" + (latest.to.count > 1 ? " +\(latest.to.count - 1)" : "")
+    }
+
     ///Voornamen van deelnemers, komma-gescheiden, max 3.
     var participantNames: String {
         let names = thread.participants.prefix(3).map { address in
@@ -91,19 +100,20 @@ struct ThreadRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             ZStack(alignment: .topLeading) {
-                Avatar(address: latest.from.first, size: 40)
+                Avatar(address: showsRecipient ? latest.to.first : latest.from.first, size: 40)
                 if isUnread {
                     Circle()
                         .fill(Color.accentColor)
                         .frame(width: 11, height: 11)
                         .overlay(Circle().stroke(.background, lineWidth: 2))
                         .offset(x: -3, y: -3)
-                        .accessibilityHidden(true)
+                        .accessibilityElement()
+                        .accessibilityLabel("Ongelezen")
                 }
             }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(participantNames)
+                    Text(showsRecipient ? recipientNames : participantNames)
                         .font(.body.weight(isUnread ? .semibold : .regular))
                         .lineLimit(1)
                     if messagesInBox.count > 1 {
@@ -115,11 +125,13 @@ struct ThreadRow: View {
                     Spacer(minLength: 6)
                     if latest.hasAttachments {
                         Image(systemName: "paperclip")
+                            .accessibilityLabel("Bijlage")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     if thread.isFlagged {
                         Image(systemName: "flag.fill")
+                            .accessibilityLabel("Gemarkeerd")
                             .font(.caption)
                             .foregroundStyle(.orange)
                     }
@@ -131,6 +143,7 @@ struct ThreadRow: View {
                 HStack(spacing: 4) {
                     if latest.isAnswered {
                         Image(systemName: "arrowshape.turn.up.left.fill")
+                            .accessibilityLabel("Beantwoord")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -138,7 +151,7 @@ struct ThreadRow: View {
                         .font(.subheadline.weight(isUnread ? .medium : .regular))
                         .lineLimit(1)
                 }
-                if let p = latest.preview, !p.isEmpty {
+                if let p = latest.preview.map(PreviewText.clean), !p.isEmpty {
                     Text(p)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -148,7 +161,6 @@ struct ThreadRow: View {
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(isUnread ? .isHeader : [])
     }
 }
 
@@ -156,7 +168,14 @@ struct ThreadRow: View {
 struct MailboxView: View {
     @Environment(AppModel.self) private var app
     let mailboxPath: String
-    @Binding var selection: MessageSummary.ID?
+    /// Gekozen regels; meer dan één geeft de actiebalk onderaan.
+    @Binding var selection: Set<MessageSummary.ID>
+    /// iPhone en iPad: een tik op een regel opent het bericht.
+    var onOpen: (MessageSummary.ID) -> Void = { _ in }
+    @State private var snoozing: SnoozeRequest?
+    #if os(iOS)
+    @State private var editMode: EditMode = .inactive
+    #endif
     /// Toetsenbordfocus op de lijst, zodat sneltoetsen werken na een klik op een bericht.
     @FocusState private var listFocused: Bool
     @State private var searchText = ""
@@ -223,52 +242,11 @@ struct MailboxView: View {
                     Section(Fmt.dayHeader(group.day)) {
                         ForEach(group.items) { thread in
                             let items = messagesInMailbox(thread)
-                            let latest = thread.latest
-                            let anyUnread = items.contains { !$0.isSeen }
                             ThreadRow(thread: thread, mailboxPath: mailboxPath, showsRecipient: isSentLike)
-                                .tag(latest.id)
-                                .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                    Button {
-                                        Task { await mail.apply(.markRead(!anyUnread), to: items) }
-                                    } label: {
-                                        Label(anyUnread ? "Gelezen" : "Ongelezen", systemImage: anyUnread ? "envelope.open" : "envelope.badge")
-                                    }
-                                    .tint(.blue)
-                                }
-                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    if mail.mailbox(.archive) != nil && mailbox?.role != .archive {
-                                        Button {
-                                            Task { await mail.apply(.archive, to: items) }
-                                        } label: {
-                                            Label("Archiveer", systemImage: "archivebox")
-                                        }
-                                        .tint(.green)
-                                    }
-                                    Button(role: .destructive) {
-                                        Task { await mail.apply(.trash, to: items) }
-                                    } label: {
-                                        Label("Verwijder", systemImage: "trash")
-                                    }
-                                    Button {
-                                        Task { await mail.apply(.flag(!thread.isFlagged), to: items) }
-                                    } label: {
-                                        Label(thread.isFlagged ? "Haal vlag weg" : "Markeer", systemImage: "flag")
-                                    }
-                                    .tint(.orange)
-                                    #if os(iOS)
-                                    if let first = MailStore.snoozeOptions().first {
-                                        Button {
-                                            Task { await mail.snooze(items, until: first.date) }
-                                        } label: {
-                                            Label("Snooze", systemImage: "clock")
-                                        }
-                                        .tint(.orange)
-                                    }
-                                    #endif
-                                }
-                                .contextMenu {
-                                    MessageActionsMenu(message: latest)
-                                }
+                                .tag(thread.latest.id)
+                                .swipeActions(edge: .leading, allowsFullSwipe: true) { leadingSwipe(items) }
+                                .swipeActions(edge: .trailing, allowsFullSwipe: true) { trailingSwipe(items) }
+                                .snoozeDialog($snoozing, store: mail, items: items)
                         }
                     }
                 }
@@ -278,46 +256,9 @@ struct MailboxView: View {
                         ForEach(group.items) { m in
                             MessageRow(message: m, showsRecipient: isSentLike)
                                 .tag(m.id)
-                                .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                    Button {
-                                        Task { await mail.apply(.markRead(!m.isSeen), to: [m]) }
-                                    } label: {
-                                        Label(m.isSeen ? "Ongelezen" : "Gelezen", systemImage: m.isSeen ? "envelope.badge" : "envelope.open")
-                                    }
-                                    .tint(.blue)
-                                }
-                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    if mail.mailbox(.archive) != nil && mailbox?.role != .archive {
-                                        Button {
-                                            Task { await mail.apply(.archive, to: [m]) }
-                                        } label: {
-                                            Label("Archiveer", systemImage: "archivebox")
-                                        }
-                                        .tint(.green)
-                                    }
-                                    Button(role: .destructive) {
-                                        Task { await mail.apply(.trash, to: [m]) }
-                                    } label: {
-                                        Label("Verwijder", systemImage: "trash")
-                                    }
-                                    Button {
-                                        Task { await mail.apply(.flag(!m.isFlagged), to: [m]) }
-                                    } label: {
-                                        Label(m.isFlagged ? "Haal vlag weg" : "Markeer", systemImage: "flag")
-                                    }
-                                    .tint(.orange)
-                                    #if os(iOS)
-                                    if let first = MailStore.snoozeOptions().first {
-                                        Button {
-                                            Task { await mail.snooze([m], until: first.date) }
-                                        } label: {
-                                            Label("Snooze", systemImage: "clock")
-                                        }
-                                        .tint(.orange)
-                                    }
-                                    #endif
-                                }
-                                .contextMenu { MessageActionsMenu(message: m) }
+                                .swipeActions(edge: .leading, allowsFullSwipe: true) { leadingSwipe([m]) }
+                                .swipeActions(edge: .trailing, allowsFullSwipe: true) { trailingSwipe([m]) }
+                                .snoozeDialog($snoozing, store: mail, items: [m])
                         }
                     }
                 }
@@ -327,6 +268,25 @@ struct MailboxView: View {
             }
         }
         .listStyle(.plain)
+        #if os(iOS)
+        .contextMenu(forSelectionType: MessageSummary.ID.self) { rowMenu($0) } primaryAction: { ids in
+            if let id = ids.first { onOpen(id) }
+        }
+        .environment(\.editMode, $editMode)
+        .toolbar(editMode.isEditing ? .hidden : .automatic, for: .tabBar)
+        #else
+        .contextMenu(forSelectionType: MessageSummary.ID.self) { rowMenu($0) }
+        #endif
+        .safeAreaInset(edge: .bottom) {
+            let items = chosen(selection)
+            if showsBulkBar, !items.isEmpty {
+                BulkBar(title: bulkTitle, items: items, onDone: finishSelecting)
+            }
+        }
+        .onChange(of: mailboxPath) { _, _ in
+            searchText = ""
+            searchResults = nil
+        }
         .overlay {
             let isEmpty = showConversations ? visibleThreads.isEmpty : visible.isEmpty
             if isEmpty && !mail.isRefreshing {
@@ -337,12 +297,12 @@ struct MailboxView: View {
                 } else if mailbox?.role == .inbox {
                     ContentUnavailableView("Inbox leeg", systemImage: "checkmark.circle", description: Text("Alles is afgehandeld. Tijd voor koffie."))
                 } else {
-                    ContentUnavailableView("Inbox leeg", systemImage: "tray", description: Text("Lekker rustig."))
+                    ContentUnavailableView("Geen berichten", systemImage: "tray", description: Text("\(mailbox?.title ?? "Deze map") is leeg."))
                 }
             }
         }
-        .navigationTitle(mailbox?.displayName.replacingOccurrences(of: "INBOX", with: "Inbox") ?? "Mail")
-        .searchable(text: $searchText, prompt: "Zoek in \(mailbox?.displayName ?? "map")")
+        .navigationTitle(mailbox?.title ?? "Mail")
+        .searchable(text: $searchText, prompt: "Zoek in \(mailbox?.title ?? "map")")
         .onSubmit(of: .search) {
             Task { searchResults = await mail.search(searchText, in: mailboxPath) }
         }
@@ -361,11 +321,21 @@ struct MailboxView: View {
         }
         #if os(macOS)
         .focused($listFocused)
-        .onChange(of: selection) { _, new in if new != nil { listFocused = true } }
+        .onChange(of: selection) { _, new in if !new.isEmpty { listFocused = true } }
         .onKeyPress { press in handleKeyPress(press) }
         .onDeleteCommand { handleDeleteCommand() }
         #endif
         .toolbar {
+            #if os(iOS)
+            ToolbarItem(placement: .primaryAction) {
+                Button(editMode.isEditing ? "Gereed" : "Kies") {
+                    withAnimation {
+                        selection = []
+                        editMode = editMode.isEditing ? .inactive : .active
+                    }
+                }
+            }
+            #endif
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     Picker("Filter", selection: $filter) {
@@ -384,6 +354,89 @@ struct MailboxView: View {
                 .keyboardShortcut("n", modifiers: .command)
             }
         }
+    }
+
+    // MARK: - Meerdere tegelijk
+
+    /// De berichten bij de gekozen regels; van een gesprek alles wat in deze map staat.
+    private func chosen(_ ids: Set<MessageSummary.ID>) -> [MessageSummary] {
+        guard !ids.isEmpty else { return [] }
+        if showConversations {
+            return visibleThreads.filter { ids.contains($0.latest.id) }.flatMap(messagesInMailbox)
+        }
+        return visible.filter { ids.contains($0.id) }
+    }
+
+    private var showsBulkBar: Bool {
+        #if os(iOS)
+        return editMode.isEditing
+        #else
+        return selection.count > 1
+        #endif
+    }
+
+    private var bulkTitle: String {
+        let n = selection.count
+        if showConversations { return n == 1 ? "1 gesprek" : "\(n) gesprekken" }
+        return n == 1 ? "1 bericht" : "\(n) berichten"
+    }
+
+    private func finishSelecting() {
+        selection = []
+        #if os(iOS)
+        withAnimation { editMode = .inactive }
+        #endif
+    }
+
+    @ViewBuilder
+    private func rowMenu(_ ids: Set<MessageSummary.ID>) -> some View {
+        let items = chosen(ids)
+        if !items.isEmpty {
+            MessageActionsMenu(items: items, isSingleRow: ids.count == 1, onDone: { if ids.count > 1 { finishSelecting() } })
+        }
+    }
+
+    @ViewBuilder
+    private func leadingSwipe(_ items: [MessageSummary]) -> some View {
+        let anyUnread = items.contains { !$0.isSeen }
+        Button {
+            Task { await mail.apply(.markRead(anyUnread), to: items) }
+        } label: {
+            Label(anyUnread ? "Gelezen" : "Ongelezen", systemImage: anyUnread ? "envelope.open" : "envelope.badge")
+        }
+        .tint(.blue)
+    }
+
+    @ViewBuilder
+    private func trailingSwipe(_ items: [MessageSummary]) -> some View {
+        let flagged = items.contains(where: \.isFlagged)
+        if mail.mailbox(.archive) != nil && mailbox?.role != .archive {
+            Button {
+                Task { await mail.apply(.archive, to: items) }
+            } label: {
+                Label("Archiveer", systemImage: "archivebox")
+            }
+            .tint(.green)
+        }
+        Button(role: .destructive) {
+            Task { await mail.apply(.trash, to: items) }
+        } label: {
+            Label("Verwijder", systemImage: "trash")
+        }
+        Button {
+            Task { await mail.apply(.flag(!flagged), to: items) }
+        } label: {
+            Label(flagged ? "Haal vlag weg" : "Markeer", systemImage: "flag")
+        }
+        .tint(.orange)
+        #if os(iOS)
+        Button {
+            snoozing = SnoozeRequest(store: mail, items: items)
+        } label: {
+            Label("Snooze", systemImage: "clock")
+        }
+        .tint(.indigo)
+        #endif
     }
 
     /// Onderaan de lijst: laadt vanzelf verder zodra hij in beeld komt.
@@ -440,99 +493,57 @@ struct MailboxView: View {
     }
 
     private func handleKey(_ key: String) -> KeyPress.Result {
-
-        // In gespreksmodus werken sneltoetsen op alle berichten van het gesprek in deze map.
-        let items: [MessageSummary]
-        let actionItems: [MessageSummary]
-        if showConversations {
-            let threads = groupedThreads.flatMap { $0.items }
-            items = threads.map { $0.latest }
-            guard let id = selection,
-                  let thread = threads.first(where: { $0.latest.id == id }) else {
-                // Alleen navigatie-toetsen afhandelen als er geen selectie is.
-                switch key {
-                case "j": moveSelection(1, in: items); return .handled
-                case "k": moveSelection(-1, in: items); return .handled
-                case "c": app.compose(); return .handled
-                case "/": focusSearchField(); return .handled
-                default: return .ignored
-                }
-            }
-            actionItems = messagesInMailbox(thread)
-            let m = thread.latest
-            switch key {
-            case "j": moveSelection(1, in: items); return .handled
-            case "k": moveSelection(-1, in: items); return .handled
-            case "c": app.compose(); return .handled
-            case "/": focusSearchField(); return .handled
-            case "e":
-                guard mail.mailbox(.archive) != nil, mailbox?.role != .archive else { return .ignored }
-                Task { await mail.apply(.archive, to: actionItems) }
-            case "#":
-                Task { await mail.apply(.trash, to: actionItems) }
-            case "r":
-                Task { if let p = await mail.open(m) { app.reply(to: m, parsed: p, all: false) } }
-            case "a":
-                Task { if let p = await mail.open(m) { app.reply(to: m, parsed: p, all: true) } }
-            case "f":
-                Task { if let p = await mail.open(m) { app.forward(p) } }
-            case "s":
-                Task { await mail.apply(.flag(!thread.isFlagged), to: actionItems) }
-            case "u":
-                Task { await mail.apply(.markRead(false), to: actionItems) }
-            case "h":
-                guard let first = MailStore.snoozeOptions().first else { return .ignored }
-                Task { await mail.snooze(actionItems, until: first.date) }
-            default:
-                return .ignored
-            }
-            return .handled
-        } else {
-            items = grouped.flatMap { $0.items }
-            actionItems = []
-        }
-
+        let rows = showConversations ? groupedThreads.flatMap(\.items).map(\.latest) : grouped.flatMap(\.items)
         switch key {
-        case "j": moveSelection(1, in: items); return .handled
-        case "k": moveSelection(-1, in: items); return .handled
+        case "j": moveSelection(1, in: rows); return .handled
+        case "k": moveSelection(-1, in: rows); return .handled
         case "c": app.compose(); return .handled
         case "/": focusSearchField(); return .handled
         default: break
         }
 
-        guard let id = selection, let m = items.first(where: { $0.id == id }) else { return .ignored }
+        // Acties gelden voor alles wat gekozen is; beantwoorden kan maar met één bericht.
+        let items = chosen(selection)
+        guard !items.isEmpty else { return .ignored }
+        let single = selection.count == 1 ? rows.first { selection.contains($0.id) } : nil
         switch key {
         case "e":
             guard mail.mailbox(.archive) != nil, mailbox?.role != .archive else { return .ignored }
-            Task { await mail.apply(.archive, to: [m]) }
+            Task { await mail.apply(.archive, to: items) }
         case "#":
-            Task { await mail.apply(.trash, to: [m]) }
-        case "r":
-            Task { if let p = await mail.open(m) { app.reply(to: m, parsed: p, all: false) } }
-        case "a":
-            Task { if let p = await mail.open(m) { app.reply(to: m, parsed: p, all: true) } }
+            Task { await mail.apply(.trash, to: items) }
+        case "r", "a":
+            guard let single else { return .ignored }
+            Task { if let p = await mail.open(single) { app.reply(to: single, parsed: p, all: key == "a") } }
+            return .handled
         case "f":
-            Task { if let p = await mail.open(m) { app.forward(p) } }
+            guard let single else { return .ignored }
+            Task { if let p = await mail.open(single) { app.forward(p) } }
+            return .handled
         case "s":
-            Task { await mail.apply(.flag(!m.isFlagged), to: [m]) }
+            Task { await mail.apply(.flag(!items.contains(where: \.isFlagged)), to: items) }
+            return .handled
         case "u":
-            Task { await mail.apply(.markRead(false), to: [m]) }
+            Task { await mail.apply(.markRead(false), to: items) }
+            return .handled
         case "h":
             guard let first = MailStore.snoozeOptions().first else { return .ignored }
-            Task { await mail.snooze([m], until: first.date) }
+            Task { await mail.snooze(items, until: first.date) }
         default:
             return .ignored
         }
+        if selection.count > 1 { selection = [] }
         return .handled
     }
 
     private func moveSelection(_ delta: Int, in items: [MessageSummary]) {
         guard !items.isEmpty else { return }
-        guard let current = selection, let index = items.firstIndex(where: { $0.id == current }) else {
-            selection = items.first?.id
+        let chosen = items.indices.filter { selection.contains(items[$0].id) }
+        guard let current = delta > 0 ? chosen.last : chosen.first else {
+            selection = [items[0].id]
             return
         }
-        selection = items[min(max(index + delta, 0), items.count - 1)].id
+        selection = [items[min(max(current + delta, 0), items.count - 1)].id]
     }
 
     /// SwiftUI heeft geen publieke API om het zoekveld te focussen; zoek het
@@ -559,15 +570,27 @@ private extension NSView {
 }
 #endif
 
-/// Acties in een contextmenu (rechtsklik op de Mac, lang drukken op iPhone).
+/// Acties in een contextmenu (rechtsklik op de Mac, lang drukken op iPhone), voor één regel
+/// of voor alles wat gekozen is.
 struct MessageActionsMenu: View {
     @Environment(AppModel.self) private var app
-    let message: MessageSummary
+    let items: [MessageSummary]
+    var isSingleRow = true
+    var onDone: () -> Void = {}
+
+    private func run(_ action: MailAction) {
+        let mail = app.mail
+        Task { await mail.apply(action, to: items) }
+        onDone()
+    }
 
     var body: some View {
         let mail = app.mail
-        SnoozeMenu(items: [message])
-        if mail.inbox?.path == message.mailbox, let address = message.from.first?.address {
+        let anyUnread = items.contains { !$0.isSeen }
+        let anyFlagged = items.contains(where: \.isFlagged)
+        SnoozeMenu(items: items, onDone: onDone)
+        if isSingleRow, let message = items.max(by: { $0.date < $1.date }),
+           mail.inbox?.path == message.mailbox, let address = message.from.first?.address {
             Button("Nooit belangrijk", systemImage: "star.slash") {
                 app.account.categoryOverrides[address.lowercased()] = .other
             }
@@ -575,27 +598,77 @@ struct MessageActionsMenu: View {
                 app.account.categoryOverrides[address.lowercased()] = .important
             }
         }
-        Button(message.isSeen ? "Markeer als ongelezen" : "Markeer als gelezen", systemImage: message.isSeen ? "envelope.badge" : "envelope.open") {
-            Task { await mail.apply(.markRead(!message.isSeen), to: [message]) }
+        Button(anyUnread ? "Markeer als gelezen" : "Markeer als ongelezen", systemImage: anyUnread ? "envelope.open" : "envelope.badge") {
+            run(.markRead(anyUnread))
         }
-        Button(message.isFlagged ? "Haal vlag weg" : "Markeer met vlag", systemImage: "flag") {
-            Task { await mail.apply(.flag(!message.isFlagged), to: [message]) }
-        }
-        if mail.mailbox(.archive) != nil {
-            Button("Archiveer", systemImage: "archivebox") {
-                Task { await mail.apply(.archive, to: [message]) }
-            }
+        Button(anyFlagged ? "Haal vlag weg" : "Markeer met vlag", systemImage: "flag") { run(.flag(!anyFlagged)) }
+        if let archive = mail.mailbox(.archive), archive.path != items.first?.mailbox {
+            Button("Archiveer", systemImage: "archivebox") { run(.archive) }
         }
         Menu("Verplaats naar", systemImage: "folder") {
-            ForEach(mail.mailboxes.filter { $0.isSelectable && $0.path != message.mailbox }) { box in
-                Button(box.displayName) {
-                    Task { await mail.apply(.move(box.path), to: [message]) }
-                }
+            ForEach(mail.mailboxes.filter { $0.isSelectable && $0.path != items.first?.mailbox }) { box in
+                Button(box.title) { run(.move(box.path)) }
             }
         }
         Divider()
-        Button("Verwijder", systemImage: "trash", role: .destructive) {
-            Task { await mail.apply(.trash, to: [message]) }
+        Button("Verwijder", systemImage: "trash", role: .destructive) { run(.trash) }
+    }
+}
+
+/// Onder de lijst zodra je meer dan één regel kiest (iPhone: na "Kies").
+struct BulkBar: View {
+    @Environment(AppModel.self) private var app
+    let title: String
+    let items: [MessageSummary]
+    let onDone: () -> Void
+
+    private var canArchive: Bool {
+        guard let archive = app.mail.mailbox(.archive) else { return false }
+        return archive.path != items.first?.mailbox
+    }
+
+    private func run(_ action: MailAction) {
+        let mail = app.mail
+        Task { await mail.apply(action, to: items) }
+        onDone()
+    }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Text(title)
+                .font(.callout.weight(.medium))
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            if canArchive {
+                Button { run(.archive) } label: { Label("Archiveer", systemImage: "archivebox") }
+                    .help("Archiveer")
+            }
+            Button { run(.trash) } label: { Label("Verwijder", systemImage: "trash") }
+                .help("Verwijder")
+            Menu {
+                MessageActionsMenu(items: items, isSingleRow: false, onDone: onDone)
+            } label: {
+                Label("Meer", systemImage: "ellipsis.circle")
+            }
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Snooze, markeer of verplaats")
         }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .menuStyle(.borderlessButton)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .glassEffect(.regular, in: Capsule())
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+        #if os(macOS)
+        // Het menu Bericht (⌘E, ⌘⌫, ⌘U…) werkt zo ook op alles wat gekozen is.
+        .focusedSceneValue(\.messageActions, MessageActions(
+            isRead: !items.contains { !$0.isSeen }, isFlagged: items.contains(where: \.isFlagged), canArchive: canArchive,
+            toggleRead: { run(.markRead(items.contains { !$0.isSeen })) },
+            toggleFlag: { run(.flag(!items.contains(where: \.isFlagged))) },
+            archive: { run(.archive) }, trash: { run(.trash) }))
+        #endif
     }
 }

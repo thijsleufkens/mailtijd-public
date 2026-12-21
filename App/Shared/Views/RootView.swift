@@ -55,24 +55,28 @@ struct RootView: View {
         }
         #endif
         .overlay(alignment: .bottom) {
-            if let store = app.sendingStore, let pending = store.pendingSend {
-                PendingSendBar(pending: pending) {
-                    if let ctx = store.cancelPendingSend(pending.id) { app.composing = ctx }
+            // Alle balken in één stapel, zodat ze elkaar nooit afdekken.
+            VStack(spacing: 8) {
+                ForEach(app.profileAccounts) { UndoBar(mail: app.store($0.id)) }
+                if let store = app.sendingStore, let pending = store.pendingSend {
+                    PendingSendBar(pending: pending) {
+                        if let ctx = store.cancelPendingSend(pending.id) { app.composing = ctx }
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                .padding(.bottom, 70)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-        }
-        .animation(.snappy, value: app.sendingStore?.pendingSend?.id)
-        .overlay(alignment: .bottom) {
-            UndoBar(mail: app.mail)
-                .padding(.bottom, 70)
-                .animation(.snappy, value: app.mail.undo?.label)
+            .padding(.bottom, 70)
+            .animation(.snappy, value: app.sendingStore?.pendingSend?.id)
+            .animation(.snappy, value: app.profileAccounts.map { app.store($0.id).undo?.label })
         }
         .overlay(alignment: .top) {
             if let store = app.errorStore, let err = store.lastError {
                 ErrorBanner(message: app.profileAccounts.count > 1 ? "\(store.account().title): \(err)" : err) { store.lastError = nil }
+                    #if os(iOS)
+                    .padding(.top, 60) // onder de knoppenbalk, die blijft bruikbaar
+                    #else
                     .padding(.top, 8)
+                    #endif
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
@@ -129,7 +133,7 @@ struct PhoneRoot: View {
             switch sel {
             case .today: tab = "vandaag"
             case .agenda: tab = "agenda"
-            case .mailbox, .admin, nil: break
+            case .mailbox, .admin, .outbox, nil: break
             }
         }
     }
@@ -139,13 +143,14 @@ struct PhoneRoot: View {
 /// Lijst + push naar het bericht (iPhone).
 struct PhoneMailbox: View {
     let path: String
-    @State private var selected: MessageSummary.ID?
+    @State private var opened: MessageSummary.ID?
+    @State private var selection: Set<MessageSummary.ID> = []
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        MailboxView(mailboxPath: path, selection: $selected)
-            .navigationDestination(item: $selected) { id in
-                if let m = app.mail.list(path).first(where: { $0.id == id }) {
+        MailboxView(mailboxPath: path, selection: $selection) { opened = $0 }
+            .navigationDestination(item: $opened) { id in
+                if let m = app.mail.message(id, in: path) {
                     MessageView(summary: m)
                 }
             }
@@ -163,6 +168,9 @@ struct MailboxPicker: View {
                 AdminView(selection: $adminSelection)
             } label: {
                 Label("Administratie", systemImage: "doc.text")
+            }
+            if !app.waitingMail.isEmpty {
+                NavigationLink { OutboxView() } label: { OutboxLabel() }
             }
             Picker("Profiel", selection: $app.profile) {
                 ForEach(Profile.allCases) { Text($0.title).tag($0) }
@@ -188,6 +196,21 @@ struct MailboxPicker: View {
     }
 }
 
+extension Mailbox {
+    /// Naam zoals Mailtijd hem toont. De soort map komt van de server; de naam daar blijft zoals hij is.
+    var title: String {
+        switch role {
+        case .inbox: return "Inbox"
+        case .sent: return "Verzonden"
+        case .drafts: return "Concepten"
+        case .trash: return "Prullenbak"
+        case .junk: return "Ongewenst"
+        case .archive: return "Archief"
+        default: return displayName
+        }
+    }
+}
+
 struct MailboxLabel: View {
     let box: Mailbox
     let unread: Int
@@ -205,20 +228,8 @@ struct MailboxLabel: View {
         }
     }
 
-    var title: String {
-        switch box.role {
-        case .inbox: return "Inbox"
-        case .sent: return "Verzonden"
-        case .drafts: return "Concepten"
-        case .trash: return "Prullenbak"
-        case .junk: return "Ongewenst"
-        case .archive: return "Archief"
-        default: return box.displayName
-        }
-    }
-
     var body: some View {
-        Label(title, systemImage: icon)
+        Label(box.title, systemImage: icon)
             .badge(unread)
             .padding(.leading, CGFloat(max(0, box.depth)) * 12)
     }
@@ -227,7 +238,7 @@ struct MailboxLabel: View {
 /// iPad en Mac: drie kolommen (mappen + agenda | lijst | bericht).
 struct SplitRoot: View {
     @Environment(AppModel.self) private var app
-    @State private var selectedMessage: MessageSummary.ID?
+    @State private var selectedMessages: Set<MessageSummary.ID> = []
     @State private var selectedAdmin: AdminItem.ID?
     @State private var pendingOpen: MessageSummary.ID?
     @State private var todayFocus: TodayFocus?
@@ -253,6 +264,11 @@ struct SplitRoot: View {
                 Label("Administratie", systemImage: "doc.text")
                     .badge(adminCount)
                     .tag(SidebarItem.admin)
+                // Alleen als er iets wacht (of als je er net naar kijkt).
+                if !app.waitingMail.isEmpty || app.selection == .outbox {
+                    OutboxLabel()
+                        .tag(SidebarItem.outbox)
+                }
                 if let next = app.calendar.nextUp() {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(next.event.summary).font(.subheadline.weight(.medium)).lineLimit(1)
@@ -301,24 +317,28 @@ struct SplitRoot: View {
             case .admin:
                 AdminView(selection: $selectedAdmin)
                     .navigationSplitViewColumnWidth(min: 320, ideal: 380)
+            case .outbox:
+                OutboxView()
+                    .navigationSplitViewColumnWidth(min: 320, ideal: 380)
             case .mailbox(let path, _):
-                MailboxView(mailboxPath: path, selection: $selectedMessage)
+                MailboxView(mailboxPath: path, selection: $selectedMessages) { selectedMessages = [$0] }
                     .navigationSplitViewColumnWidth(min: 320, ideal: 380)
             case nil:
                 ContentUnavailableView("Kies een map", systemImage: "tray")
             }
         } detail: {
-            if case .mailbox(let path, _) = app.selection,
-               let id = selectedMessage,
-               let m = app.mail.list(path).first(where: { $0.id == id }) {
+            if case .mailbox(let path, _) = app.selection, selectedMessages.count == 1,
+               let id = selectedMessages.first, let m = app.mail.message(id, in: path) {
                 MessageView(summary: m)
                     .id(m.id)
+            } else if case .mailbox = app.selection, selectedMessages.count > 1 {
+                ContentUnavailableView("\(selectedMessages.count) gekozen", systemImage: "checkmark.circle",
+                                       description: Text("Kies onder de lijst wat je ermee wilt doen."))
             } else if app.selection == .today {
                 if let todayFocus {
                     TodayDetail(focus: todayFocus, onDone: { self.todayFocus = nil })
                 } else {
-                    ContentUnavailableView("Vandaag", systemImage: "sun.max",
-                                           description: Text("Kies links een bericht om het hier te lezen, of bekijk een groep onder Opruimen."))
+                    TodayOverview()
                 }
             } else if app.selection == .agenda {
                 // De agenda zelf, breed; afspraakdetails in een sluitbaar paneel rechts.
@@ -326,6 +346,9 @@ struct SplitRoot: View {
                     AgendaView()
                         .environment(\.eventDetailInline, true)
                 }
+            } else if app.selection == .outbox {
+                ContentUnavailableView("Uitgaand", systemImage: "tray.and.arrow.up",
+                                       description: Text("Mail die je hebt ingepland of die nog niet verstuurd kon worden. Laat Mailtijd open: de app verstuurt ze zelf."))
             } else if app.selection == .admin {
                 if let item = selectedAdminItem {
                     MessageView(summary: item.message)
@@ -340,14 +363,14 @@ struct SplitRoot: View {
             }
         }
         .onChange(of: app.selection) { _, _ in
-            selectedMessage = pendingOpen
+            selectedMessages = pendingOpen.map { [$0] } ?? []
             pendingOpen = nil
             selectedAdmin = nil
         }
         .onChange(of: app.openMessage) { _, newValue in
             guard let id = newValue else { return }
             app.openMessage = nil
-            selectedMessage = id
+            selectedMessages = [id]
             // Als de map wisselt, neemt de selectie-onChange hierboven pendingOpen over.
             pendingOpen = id
         }

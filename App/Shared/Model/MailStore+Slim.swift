@@ -166,7 +166,7 @@ extension MailStore {
         // Nieuwe problemen één keer melden; daarna staan ze bij Uitgaand.
         for item in items {
             guard let problem = item.problem, outbox.first(where: { $0.id == item.id })?.problem != problem else { continue }
-            lastError = "'\(item.subject)' is nog niet verstuurd en staat in Uitgaand (Instellingen). \(problem)"
+            lastError = "'\(item.subject)' is nog niet verstuurd en staat in Uitgaand. \(problem)"
         }
         outbox = items
         let ids = Set(items.map(\.id))

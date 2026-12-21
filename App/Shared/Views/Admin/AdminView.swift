@@ -168,11 +168,7 @@ struct AdminView: View {
         let store = app.store(item.account)
         let boxName: String = {
             guard let box = store.mailboxes.first(where: { $0.path == item.mailbox }) else { return item.mailbox }
-            switch box.role {
-            case .inbox: return "Inbox"
-            case .archive: return "Archief"
-            default: return box.displayName
-            }
+            return box.title
         }()
         return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {

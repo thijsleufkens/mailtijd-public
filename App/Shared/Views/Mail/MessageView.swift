@@ -431,7 +431,7 @@ struct ThreadMessageCard: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                if !isExpanded, let preview = message.preview, !preview.isEmpty {
+                if !isExpanded, let preview = message.preview.map(PreviewText.clean), !preview.isEmpty {
                     Text(preview)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)

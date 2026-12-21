@@ -10,12 +10,16 @@ struct TodayView: View {
     @Environment(\.openURL) private var openURL
     @Binding var focus: TodayFocus?
     @State private var hovered: String?
+    @State private var snoozing: SnoozeRequest?
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
     #if os(macOS)
     @State private var keyMonitor: Any?
     #endif
 
     /// Soort sectie: bepaalt welke knoppen een regel krijgt.
-    enum Section { case phishing, actie, afspraak, snooze, belangrijk, opvolgen }
+    enum Kind { case phishing, actie, afspraak, snooze, belangrijk, opvolgen }
 
     /// Verdachte mail staat alleen bij de waarschuwing, niet ook in de andere secties.
     private var alles: [TodayItem] { app.todayInbox.filter { !$0.isPhishing } }
@@ -39,58 +43,49 @@ struct TodayView: View {
     }
     private var opvolgen: [TodayItem] { Array(alles.filter(\.message.isFlagged).prefix(8)) }
 
-    /// Stores met iets om ongedaan te maken die de balk onderaan (van het actieve account) niet toont.
-    private var andereUndo: [MailStore] {
-        app.profileAccounts.map { app.store($0.id) }.filter { $0 !== app.mail && $0.undo != nil }
-    }
-
     var body: some View {
         let cleanups = app.todayCleanups
         let leeg = verdacht.isEmpty && nextMeeting == nil && agenda.isEmpty && actieNodig.isEmpty && afspraken.isEmpty
             && terugUitSnooze.isEmpty && belangrijk.isEmpty && opvolgen.isEmpty && cleanups.isEmpty
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(Fmt.dayHeader(Date()))
-                        .font(.largeTitle.bold())
-                    Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide)).firstUppercased)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+        Group {
+            #if os(iOS)
+            // Een lijst, zodat je regels kunt wegvegen.
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 12) {
+                        titleView
+                        if sizeClass == .compact { profilePicker }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(profileSwipe)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                 }
-
-                if leeg {
-                    emptyState
-                } else {
-                    messageCard("Verdacht", icon: "exclamationmark.shield",
-                                hint: "Lijkt op phishing: klik niet op links en vul niets in. Naar Ongewenst zet hem weg; op de server gebeurt verder niets.",
-                                messages: verdacht, section: .phishing, warning: true)
-                    agendaSection
-                    messageCard(AgentCategory.actie.title, icon: "checkmark.circle",
-                                hint: "Iemand wacht op je. Beantwoord, of zet op Klaar als het al geregeld is.",
-                                messages: actieNodig, section: .actie, category: .actie)
-                    messageCard(AgentCategory.afspraak.title, icon: "calendar",
-                                hint: "Uitnodigingen en bevestigingen die je nog niet zag. Open er een om te antwoorden.",
-                                messages: afspraken, section: .afspraak, category: .afspraak)
-                    messageCard("Terug uit snooze", icon: "alarm",
-                                hint: "Berichten die je eerder wegzette en nu weer aandacht vragen.",
-                                messages: terugUitSnooze, section: .snooze)
-                    messageCard("Belangrijk", icon: "star",
-                                hint: "Ongelezen en de moeite waard. Lees, archiveer of snooze.",
-                                messages: belangrijk, section: .belangrijk)
-                    messageCard("Opvolgen", icon: "flag",
-                                hint: "Berichten met een vlag. Klaar haalt de vlag weg.",
-                                messages: opvolgen, section: .opvolgen)
-                    waitingSection
-                    opruimenSection(cleanups)
+                if !app.waitingMail.isEmpty {
+                    Section { NavigationLink { OutboxView() } label: { OutboxLabel() } }
                 }
+                if leeg { emptyState.listRowBackground(Color.clear) } else { cards(cleanups) }
             }
-            .padding()
+            .listStyle(.insetGrouped)
+            .listSectionSpacing(.compact)
+            .contentMargins(.top, 0, for: .scrollContent)
+            .refreshable { await app.becameActive() }
+            #else
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    titleView
+                    if leeg { emptyState } else { cards(cleanups) }
+                }
+                .padding()
+            }
+            #endif
         }
-        .overlay(alignment: .bottom) {
-            VStack(spacing: 8) {
-                ForEach(andereUndo, id: \.accountID) { UndoBar(mail: $0) }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { app.compose() } label: { Label("Nieuw bericht", systemImage: "square.and.pencil") }
+                    .help("Nieuw bericht (⌘N)")
             }
-            .padding(.bottom, app.mail.undo == nil ? 70 : 112)
         }
         #if os(macOS)
         // Backspace = archiveren, losse Delete-toets (⌦) = verwijderen, net als in de inbox.
@@ -134,9 +129,102 @@ struct TodayView: View {
 
     // MARK: - Secties
 
+    private var titleView: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(Fmt.dayHeader(Date()))
+                .font(.largeTitle.bold())
+            Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide)).firstUppercased)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    #if os(iOS)
+    private var agendaHeader: some View {
+        Text("Agenda").font(.headline).foregroundStyle(Color.primary).textCase(nil)
+    }
+
+    private var profilePicker: some View {
+        @Bindable var app = app
+        return Picker("Profiel", selection: $app.profile.animation(.snappy)) {
+            ForEach(Profile.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+    }
+
+    /// Opzij vegen over de kop wisselt tussen Zakelijk en Privé. Niet over de berichten:
+    /// daar betekent vegen archiveren of snoozen.
+    private var profileSwipe: some Gesture {
+        DragGesture(minimumDistance: 25).onEnded { v in
+            guard sizeClass == .compact, abs(v.translation.width) > 50,
+                  abs(v.translation.width) > abs(v.translation.height) * 1.5 else { return }
+            withAnimation(.snappy) { app.profile = v.translation.width < 0 ? .prive : .zakelijk }
+        }
+    }
+    #endif
+
+    @ViewBuilder
+    private func cards(_ cleanups: [TodayCleanup]) -> some View {
+        messageCard("Verdacht", icon: "exclamationmark.shield",
+                    hint: "Lijkt op phishing: klik niet op links en vul niets in. Naar Ongewenst zet hem weg; op de server gebeurt verder niets.",
+                    messages: verdacht, section: .phishing, warning: true)
+        agendaSection
+        messageCard(AgentCategory.actie.title, icon: "checkmark.circle",
+                    hint: "Iemand wacht op je. Beantwoord, of zet op Klaar als het al geregeld is.",
+                    messages: actieNodig, section: .actie, category: .actie)
+        messageCard(AgentCategory.afspraak.title, icon: "calendar",
+                    hint: "Uitnodigingen en bevestigingen die je nog niet zag. Open er een om te antwoorden.",
+                    messages: afspraken, section: .afspraak, category: .afspraak)
+        messageCard("Terug uit snooze", icon: "alarm",
+                    hint: "Berichten die je eerder wegzette en nu weer aandacht vragen.",
+                    messages: terugUitSnooze, section: .snooze)
+        messageCard("Belangrijk", icon: "star",
+                    hint: "Ongelezen en de moeite waard. Lees, archiveer of snooze.",
+                    messages: belangrijk, section: .belangrijk)
+        messageCard("Opvolgen", icon: "flag",
+                    hint: "Berichten met een vlag. Klaar haalt de vlag weg.",
+                    messages: opvolgen, section: .opvolgen)
+        waitingSection
+        opruimenSection(cleanups)
+    }
+
+    /// Eén groep: op de Mac een kaart, op iPhone en iPad een lijstsectie (nodig om te vegen).
+    @ViewBuilder
+    private func card<Content: View>(_ title: String, icon: String, hint: String, warning: Bool = false,
+                                     @ViewBuilder content: () -> Content) -> some View {
+        #if os(iOS)
+        Section {
+            content()
+        } header: {
+            sectionHeader(title, icon: icon, hint: hint, warning: warning).textCase(nil)
+        }
+        #else
+        VStack(alignment: .leading, spacing: 4) {
+            sectionHeader(title, icon: icon, hint: hint, warning: warning)
+            content()
+        }
+        .padding(14)
+        .glassEffect(warning ? .regular.tint(.red.opacity(0.18)) : .regular, in: RoundedRectangle(cornerRadius: 18))
+        #endif
+    }
+
     @ViewBuilder
     private var agendaSection: some View {
         if nextMeeting != nil || !agenda.isEmpty {
+            #if os(iOS)
+            if let next = nextMeeting {
+                Section {
+                    NextMeetingCard(occurrence: next, color: Color(hex: app.calendar.calendar(next.calendarID)?.colorHex) ?? .accentColor)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                } header: { agendaHeader }
+            }
+            if !agenda.isEmpty {
+                Section {
+                    ForEach(agenda) { agendaRow($0) }
+                } header: { if nextMeeting == nil { agendaHeader } }
+            }
+            #else
             VStack(alignment: .leading, spacing: 10) {
                 Text("Agenda")
                     .font(.headline)
@@ -156,6 +244,7 @@ struct TodayView: View {
                     .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))
                 }
             }
+            #endif
         }
     }
 
@@ -164,26 +253,27 @@ struct TodayView: View {
             Label(title, systemImage: icon)
                 .font(.headline)
                 .foregroundStyle(warning ? Color.red : Color.primary)
-            Text(hint)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                .help(hint)
+            // Alleen bij phishing staat de uitleg erbij; de rest verschijnt als je de kop aanwijst.
+            if warning {
+                Text(hint)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(.bottom, 2)
     }
 
     @ViewBuilder
     private func messageCard(_ title: String, icon: String, hint: String, messages: [TodayItem],
-                             section: Section, category: AgentCategory? = nil, warning: Bool = false) -> some View {
+                             section: Kind, category: AgentCategory? = nil, warning: Bool = false) -> some View {
         if !messages.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                sectionHeader(title, icon: icon, hint: hint, warning: warning)
+            card(title, icon: icon, hint: hint, warning: warning) {
                 ForEach(messages) { m in
                     messageRow(m, section: section, category: warning ? nil : category)
                 }
             }
-            .padding(14)
-            .glassEffect(warning ? .regular.tint(.red.opacity(0.18)) : .regular, in: RoundedRectangle(cornerRadius: 18))
         }
     }
 
@@ -192,9 +282,8 @@ struct TodayView: View {
     private var waitingSection: some View {
         let items = app.profileAccounts.flatMap { acc in app.store(acc.id).waitingItems.map { (acc.id, $0) } }
         if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                sectionHeader("Wacht op antwoord", icon: "hourglass",
-                              hint: "Je stelde een vraag en kreeg na 5 werkdagen nog geen antwoord. Stuur een herinnering, of Klaar als het geregeld is.")
+            card("Wacht op antwoord", icon: "hourglass",
+                 hint: "Je stelde een vraag en kreeg na 5 werkdagen nog geen antwoord. Stuur een herinnering, of Klaar als het geregeld is.") {
                 ForEach(items, id: \.1.id) { account, m in
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 1) {
@@ -212,8 +301,6 @@ struct TodayView: View {
                     .padding(.vertical, 4)
                 }
             }
-            .padding(14)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))
         }
     }
 
@@ -228,9 +315,8 @@ struct TodayView: View {
     @ViewBuilder
     private func opruimenSection(_ lijst: [TodayCleanup]) -> some View {
         if !lijst.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                sectionHeader("Opruimen", icon: "tray.and.arrow.down",
-                              hint: "Groepen die je in één keer kunt wegzetten. Bekijk eerst wat erin zit; je kiest zelf welke meegaan.")
+            card("Opruimen", icon: "tray.and.arrow.down",
+                 hint: "Groepen die je in één keer kunt wegzetten. Bekijk eerst wat erin zit; je kiest zelf welke meegaan.") {
                 ForEach(lijst) { c in
                     let selected = focus == .cleanup(c.id)
                     Button {
@@ -263,8 +349,6 @@ struct TodayView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(14)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))
         }
     }
 
@@ -314,14 +398,15 @@ struct TodayView: View {
         .opacity(occurrence.end < Date() ? 0.45 : 1)
     }
 
-    private func messageRow(_ item: TodayItem, section: Section, category: AgentCategory?) -> some View {
+    private func messageRow(_ item: TodayItem, section: Kind, category: AgentCategory?) -> some View {
         let m = item.message
         let s = app.store(item.account)
         let selected = focus == .message(account: item.account, id: m.id)
         #if os(macOS)
         let showActions = hovered == item.id || selected
         #else
-        let showActions = true
+        // Vegen en lang drukken in plaats van knoppen, zodat de datum in beeld blijft.
+        let showActions = false
         #endif
         return HStack(spacing: 8) {
             Button {
@@ -377,12 +462,63 @@ struct TodayView: View {
         }
         #endif
         .contextMenu { contextActions(item, store: s) }
+        #if os(iOS)
+        .swipeActions(edge: .leading, allowsFullSwipe: true) { leadingSwipe(item, store: s, section: section) }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) { trailingSwipe(item, store: s, section: section) }
+        .snoozeDialog($snoozing, store: s, items: [item.message])
+        #endif
     }
+
+    #if os(iOS)
+    @ViewBuilder
+    private func leadingSwipe(_ item: TodayItem, store s: MailStore, section: Kind) -> some View {
+        let m = item.message
+        if section == .actie {
+            Button("Beantwoord", systemImage: "arrowshape.turn.up.left") {
+                app.activeAccountID = item.account
+                Task { if let p = await s.open(m) { app.reply(to: m, parsed: p, all: false) } }
+            }
+            .tint(.blue)
+        } else if section != .phishing, !m.isSeen {
+            Button("Gelezen", systemImage: "envelope.open") { Task { await s.apply(.markRead(true), to: [m]) } }
+                .tint(.blue)
+        }
+    }
+
+    @ViewBuilder
+    private func trailingSwipe(_ item: TodayItem, store s: MailStore, section: Kind) -> some View {
+        let m = item.message
+        switch section {
+        case .phishing:
+            if let junk = s.mailbox(.junk)?.path {
+                Button("Ongewenst", systemImage: "xmark.bin") { Task { await s.apply(.move(junk), to: [m]) } }
+                    .tint(.red)
+            }
+        case .afspraak:
+            Button("Gezien", systemImage: "checkmark") { Task { await s.apply(.markRead(true), to: [m]) } }
+                .tint(.green)
+        case .opvolgen:
+            Button("Klaar", systemImage: "flag.slash") { Task { await s.apply(.flag(false), to: [m]) } }
+                .tint(.green)
+        case .actie, .snooze, .belangrijk:
+            if s.mailbox(.archive) != nil {
+                Button(section == .actie ? "Klaar" : "Archiveer", systemImage: section == .actie ? "checkmark" : "archivebox") {
+                    Task { await s.apply(.archive, to: [m]) }
+                }
+                .tint(.green)
+            }
+        }
+        if section != .phishing {
+            Button("Snooze", systemImage: "clock") { snoozing = SnoozeRequest(store: s, items: [m]) }
+                .tint(.indigo)
+        }
+    }
+    #endif
 
     /// Knoppen met tekst, per sectie wat je er meestal mee doet. Op de Mac verschijnen ze
     /// als je over de regel beweegt of hem kiest.
     @ViewBuilder
-    private func rowActions(_ item: TodayItem, store s: MailStore, section: Section) -> some View {
+    private func rowActions(_ item: TodayItem, store s: MailStore, section: Kind) -> some View {
         let m = item.message
         let canArchive = s.mailbox(.archive) != nil
         HStack(spacing: 4) {
@@ -510,7 +646,7 @@ struct TodayView: View {
         }
         Menu("Verplaats naar", systemImage: "folder") {
             ForEach(s.mailboxes.filter { $0.isSelectable && $0.path != m.mailbox }) { box in
-                Button(box.displayName) {
+                Button(box.title) {
                     Task { await s.apply(.move(box.path), to: [m]) }
                 }
             }

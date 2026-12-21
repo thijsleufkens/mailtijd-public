@@ -41,6 +41,7 @@ final class MailStore {
     @ObservationIgnored private(set) var queue: SendQueue!
     @ObservationIgnored var queueTimer: Task<Void, Never>?
     @ObservationIgnored var isWaking = false
+    private var searchHits: [MessageSummary] = []
     @ObservationIgnored private var refreshing: Task<Void, Never>?
     /// Verplaatste berichten per map: een verversing die al liep mag ze niet terugzetten.
     @ObservationIgnored private var movedAway: [String: Set<UInt32>] = [:]
@@ -187,7 +188,7 @@ final class MailStore {
             let uids = try await session.run { try await $0.unseenUIDs(mailbox: mailbox) }
             guard !uids.isEmpty else { unread[mailbox] = 0; return }
             try await setSeen(uids, in: mailbox, seen: true)
-            let name = mailboxes.first { $0.path == mailbox }.map { MailboxLabel(box: $0, unread: 0).title } ?? mailbox
+            let name = mailboxes.first { $0.path == mailbox }.map { $0.title } ?? mailbox
             undo = ("\(uids.count) gelezen in \(name)", { [weak self] in
                 try? await self?.setSeen(uids, in: mailbox, seen: false)
             })
@@ -277,17 +278,17 @@ final class MailStore {
             case .archive:
                 guard let target = mailbox(.archive)?.path else { throw MailtijdError.noArchive }
                 try await session.run { try await $0.move(mailbox: box, uids: uids, to: target) }
-                if undoable { offerUndo("Gearchiveerd", moveBack: items, from: target) }
+                if undoable { offerUndo(items.count > 1 ? "\(items.count) gearchiveerd" : "Gearchiveerd", moveBack: items, from: target) }
             case .trash:
                 guard let target = mailbox(.trash)?.path, target != box else {
                     try await session.run { try await $0.setFlags(mailbox: box, uids: uids, add: true, flags: ["\\Deleted"]) }
                     return
                 }
                 try await session.run { try await $0.move(mailbox: box, uids: uids, to: target) }
-                if undoable { offerUndo("Naar prullenbak", moveBack: items, from: target) }
+                if undoable { offerUndo(items.count > 1 ? "\(items.count) naar prullenbak" : "Naar prullenbak", moveBack: items, from: target) }
             case .move(let target):
                 try await session.run { try await $0.move(mailbox: box, uids: uids, to: target) }
-                if undoable { offerUndo("Verplaatst", moveBack: items, from: target) }
+                if undoable { offerUndo(items.count > 1 ? "\(items.count) verplaatst" : "Verplaatst", moveBack: items, from: target) }
             case .markRead(let r):
                 try await session.run { try await $0.setFlags(mailbox: box, uids: uids, add: r, flags: ["\\Seen"]) }
             case .flag(let f):
@@ -335,6 +336,11 @@ final class MailStore {
 
     // MARK: - Zoeken
 
+    /// Een bericht uit de lijst of uit de laatste zoekresultaten (die kunnen ouder zijn dan wat geladen is).
+    func message(_ id: MessageSummary.ID, in mailbox: String) -> MessageSummary? {
+        list(mailbox).first { $0.id == id } ?? searchHits.first { $0.id == id }
+    }
+
     func search(_ query: String, in mailbox: String) async -> [MessageSummary] {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return [] }
@@ -344,7 +350,8 @@ final class MailStore {
             // Een map die nog niet ververst is kan intussen hernummerd zijn.
             let validity = try await session.run { try await $0.select(mailbox) }.uidValidity
             if MailboxSync.isRenumbered(known: cache.uidValidity(mailbox), now: validity) { try await refresh(mailbox) }
-            return try await session.run { try await $0.fetchSummaries(mailbox: mailbox, uids: limited) }
+            searchHits = try await session.run { try await $0.fetchSummaries(mailbox: mailbox, uids: limited) }
+            return searchHits
         } catch {
             lastError = Self.describe(error)
             return []

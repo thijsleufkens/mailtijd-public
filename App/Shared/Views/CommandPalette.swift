@@ -51,6 +51,9 @@ struct CommandPalette: View {
             PaletteItem(id: "actie-agenda", title: "Ga naar Agenda", icon: "calendar") {
                 app.selection = .agenda
             },
+            PaletteItem(id: "actie-uitgaand", title: "Ga naar Uitgaand", icon: "tray.and.arrow.up") {
+                app.selection = .outbox
+            },
             PaletteItem(id: "actie-ververs", title: "Alles verversen", icon: "arrow.clockwise") {
                 Task { await app.mail.refreshAll() }
             },
@@ -60,7 +63,7 @@ struct CommandPalette: View {
         let folders = app.mail.mailboxes.filter(\.isSelectable).map { box in
             PaletteItem(
                 id: "map-\(box.path)",
-                title: box.displayName.replacingOccurrences(of: "INBOX", with: "Inbox"),
+                title: box.title,
                 subtitle: "Map",
                 icon: Self.icon(for: box)
             ) {

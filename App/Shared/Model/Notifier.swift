@@ -34,7 +34,7 @@ enum Notifier {
             let content = UNMutableNotificationContent()
             content.title = m.from.first?.displayName ?? "Nieuwe mail"
             content.subtitle = m.subject
-            content.body = m.preview ?? ""
+            content.body = PreviewText.clean(m.preview ?? "")
             content.sound = .default
             content.threadIdentifier = "mail"
             content.userInfo = ["mailbox": m.mailbox, "uid": Int(m.uid)]

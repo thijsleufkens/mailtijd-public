@@ -24,6 +24,15 @@ enum SidebarItem: Hashable {
     case agenda
     /// Openstaande facturen ($MT_admin zonder $MT_geboekt) van alle accounts van het profiel.
     case admin
+    /// Ingeplande en niet-verstuurde mail van alle accounts van het profiel.
+    case outbox
+}
+
+/// Een bericht in Uitgaand, met het account waar het vandaan gaat.
+struct WaitingMail: Identifiable {
+    let account: String
+    let mail: QueuedMail
+    var id: UUID { mail.id }
 }
 
 @Observable
@@ -34,7 +43,10 @@ final class AppModel {
 
     /// Alle accounts, van beide profielen.
     var accounts: [AccountSettings] {
-        didSet { AccountSettings.saveAll(accounts) }
+        didSet {
+            AccountSettings.saveAll(accounts)
+            makeStores()
+        }
     }
     /// Eén MailStore per account (op id).
     private(set) var stores: [String: MailStore] = [:]
@@ -66,15 +78,34 @@ final class AppModel {
     /// Een store met een foutmelding of een actie om ongedaan te maken (actieve eerst).
     var errorStore: MailStore? { mail.lastError != nil ? mail : stores.values.first { $0.lastError != nil } }
 
+    /// Alles wat nog verstuurd moet worden in dit profiel, eerst wat het eerst weggaat.
+    var waitingMail: [WaitingMail] {
+        profileAccounts.flatMap { a in store(a.id).outbox.filter(\.isWaiting).map { WaitingMail(account: a.id, mail: $0) } }
+            .sorted { $0.mail.sendAt < $1.mail.sendAt }
+    }
+
     /// Naar de inbox van het actieve account.
     var inboxSelection: SidebarItem { .mailbox(mail.inbox?.path ?? "INBOX", account: activeAccountID) }
 
+    /// Voor elk account een store, vóórdat een scherm erom vraagt. Tijdens het tekenen `stores`
+    /// wijzigen laat SwiftUI eindeloos opnieuw tekenen.
+    private func makeStores() {
+        for a in accounts where stores[a.id] == nil { stores[a.id] = strays.removeValue(forKey: a.id) ?? newStore(a.id) }
+    }
+
+    /// Stores van accounts die (nog) niet in de lijst staan; bewust niet geobserveerd.
+    @ObservationIgnored private var strays: [String: MailStore] = [:]
+
     func store(_ id: String) -> MailStore {
-        if let s = stores[id] { return s }
-        let fallback = accounts.first { $0.id == id } ?? AccountSettings()
-        let s = MailStore(accountID: id, account: { [weak self] in self?.accounts.first { $0.id == id } ?? fallback })
-        stores[id] = s
+        if let s = stores[id] ?? strays[id] { return s }
+        let s = newStore(id)
+        strays[id] = s
         return s
+    }
+
+    private func newStore(_ id: String) -> MailStore {
+        let fallback = accounts.first { $0.id == id } ?? AccountSettings()
+        return MailStore(accountID: id, account: { [weak self] in self?.accounts.first { $0.id == id } ?? fallback })
     }
 
     func accounts(in p: Profile) -> [AccountSettings] { accounts.filter { $0.profile == p } }
@@ -154,6 +185,7 @@ final class AppModel {
             m.calendar = (method: method, ics: ics)
             try await self.calendarMail.send(m)
         }
+        makeStores()
         calendar.restore()
     }
 

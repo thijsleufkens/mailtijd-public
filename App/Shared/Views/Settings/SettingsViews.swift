@@ -380,7 +380,7 @@ struct SettingsView: View {
                 }
             }
 
-            if !app.mail.outbox.isEmpty {
+            if !app.waitingMail.isEmpty {
                 Section {
                     NavigationLink {
                         OutboxView()
@@ -388,7 +388,7 @@ struct SettingsView: View {
                         HStack {
                             Label("Uitgaand", systemImage: "paperplane")
                             Spacer()
-                            Text("\(app.mail.outbox.count)")
+                            Text("\(app.waitingMail.count)")
                                 .foregroundStyle(.secondary)
                         }
                     }

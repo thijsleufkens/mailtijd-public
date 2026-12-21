@@ -31,6 +31,18 @@ struct SendQueueTests {
         #expect(box.disk.isEmpty)
     }
 
+    /// In Uitgaand staat wat ingepland is of mislukte, niet elke mail in zijn bedenktijd.
+    @Test func uitgaandToontIngeplandEnMislukt() async {
+        let box = Box(), q = queue(box)
+        q.add(mail("bedenktijd", in: 60))
+        q.add(mail("ingepland", in: 3600, immediate: false))
+        q.add(mail("mislukt"))
+        #expect(q.items.filter(\.isWaiting).map(\.subject) == ["ingepland"])
+        box.error = SMTPError.authenticationFailed("nee")
+        await q.flush(now: t0)
+        #expect(q.items.filter(\.isWaiting).map(\.subject) == ["mislukt", "ingepland"])
+    }
+
     @Test func gelijktijdigVersturenGaatEenKeer() async {
         let box = Box(), q = queue(box)
         q.add(mail("een"))
