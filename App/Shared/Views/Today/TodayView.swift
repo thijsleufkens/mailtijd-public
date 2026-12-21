@@ -90,7 +90,7 @@ struct TodayView: View {
             VStack(spacing: 8) {
                 ForEach(andereUndo, id: \.accountID) { UndoBar(mail: $0) }
             }
-            .padding(.bottom, app.mail.undo == nil ? 70 : 130)
+            .padding(.bottom, app.mail.undo == nil ? 70 : 112)
         }
         #if os(macOS)
         // Backspace = archiveren, losse Delete-toets (⌦) = verwijderen, net als in de inbox.

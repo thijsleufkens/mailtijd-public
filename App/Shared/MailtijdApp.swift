@@ -49,9 +49,11 @@ struct MailtijdApp: App {
                     .keyboardShortcut("z", modifiers: [.command, .shift])
             }
             MessageFindCommands()
+            MessageCommands()
             CommandMenu("Postvak") {
+                // ⇧⌘N zoals in Apple Mail; ⇧⌘R is Allen beantwoorden.
                 Button("Ververs") { Task { await app.mail.refreshAll(); await app.calendar.load(force: true) } }
-                    .keyboardShortcut("r", modifiers: [.command, .shift])
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
                 Button("Ga naar vandaag") { app.selection = .today }
                     .keyboardShortcut("0", modifiers: .command)
                 Button("Ga naar inbox") { app.selection = app.inboxSelection }
@@ -128,6 +130,67 @@ struct MessageFindCommands: Commands {
             Button("Vorige treffer") { find?.previous() }
                 .keyboardShortcut("g", modifiers: [.command, .shift])
                 .disabled(find == nil)
+        }
+    }
+}
+#endif
+
+#if os(macOS)
+/// Wat het menu "Bericht" met het geopende bericht kan doen. MessageView zet dit als
+/// focused value; zonder open bericht staan de menu-items uit.
+struct MessageActions {
+    var isRead: Bool
+    var isFlagged: Bool
+    var canArchive: Bool
+    var reply: (() -> Void)?
+    var replyAll: (() -> Void)?
+    var forward: (() -> Void)?
+    var toggleRead: () -> Void
+    var toggleFlag: () -> Void
+    var archive: () -> Void
+    var trash: () -> Void
+}
+
+struct MessageActionsKey: FocusedValueKey {
+    typealias Value = MessageActions
+}
+
+extension FocusedValues {
+    var messageActions: MessageActions? {
+        get { self[MessageActionsKey.self] }
+        set { self[MessageActionsKey.self] = newValue }
+    }
+}
+
+/// Menu "Bericht" met de gangbare Mail-sneltoetsen.
+struct MessageCommands: Commands {
+    @FocusedValue(\.messageActions) private var actions
+
+    var body: some Commands {
+        CommandMenu("Bericht") {
+            Button("Beantwoord") { actions?.reply?() }
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(actions?.reply == nil)
+            Button("Allen beantwoorden") { actions?.replyAll?() }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(actions?.replyAll == nil)
+            Button("Stuur door") { actions?.forward?() }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
+                .disabled(actions?.forward == nil)
+            Divider()
+            Button(actions?.isRead == false ? "Markeer als gelezen" : "Markeer als ongelezen") { actions?.toggleRead() }
+                .keyboardShortcut("u", modifiers: .command)
+                .disabled(actions == nil)
+            Button(actions?.isFlagged == true ? "Haal markering weg" : "Markeer") { actions?.toggleFlag() }
+                .keyboardShortcut("l", modifiers: [.command, .shift])
+                .disabled(actions == nil)
+            Divider()
+            Button("Archiveer") { actions?.archive() }
+                .keyboardShortcut("e", modifiers: .command)
+                .disabled(actions?.canArchive != true)
+            Button("Verwijder") { actions?.trash() }
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(actions == nil)
         }
     }
 }

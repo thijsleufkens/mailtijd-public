@@ -133,17 +133,19 @@ struct UndoBar: View {
 
     var body: some View {
         if let undo = mail.undo {
-            HStack {
+            HStack(spacing: 12) {
                 Text(undo.label)
-                    .font(.subheadline.weight(.medium))
-                Spacer()
+                    .lineLimit(1)
                 Button("Ongedaan maken") { mail.performUndo() }
-                .font(.subheadline.weight(.semibold))
+                    .buttonStyle(.plain)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Color.accentColor)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .font(.callout)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
             .glassEffect(.regular, in: Capsule())
-            .padding(.horizontal)
+            .fixedSize()
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .task(id: undo.label) {
                 try? await Task.sleep(for: .seconds(6))

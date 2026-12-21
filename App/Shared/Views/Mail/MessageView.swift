@@ -39,6 +39,7 @@ struct MessageView: View {
             }
         }
         .focusedSceneValue(\.messageFind, find)
+        .focusedSceneValue(\.messageActions, actions)
         #else
         reader
         #endif
@@ -155,8 +156,13 @@ struct MessageView: View {
                 Avatar(address: summary.from.first, size: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
-                        Text(summary.from.first?.displayName ?? "(onbekend)")
-                            .font(.headline)
+                        Button {
+                            withAnimation(.snappy) { showDetails.toggle() }
+                        } label: {
+                            Text(summary.from.first?.displayName ?? "(onbekend)")
+                                .font(.headline)
+                        }
+                        .buttonStyle(.plain)
                         Spacer()
                         Text(summary.date.formatted(date: .abbreviated, time: .shortened))
                             .font(.subheadline)
@@ -318,6 +324,27 @@ struct MessageView: View {
 
     // MARK: - Acties
 
+    #if os(macOS)
+    /// Voor het menu "Bericht" (⌘R, ⇧⌘R, ⇧⌘F, ⌘U, ⇧⌘L, ⌘E, ⌘⌫).
+    var actions: MessageActions {
+        let p = parsed
+        let m = summary
+        let store = mail
+        return MessageActions(
+            isRead: m.isSeen,
+            isFlagged: m.isFlagged,
+            canArchive: store.mailbox(.archive) != nil,
+            reply: p.map { p in { app.reply(to: m, parsed: p, all: false) } },
+            replyAll: p.map { p in { app.reply(to: m, parsed: p, all: true) } },
+            forward: p.map { p in { app.forward(p) } },
+            toggleRead: { Task { await store.apply(.markRead(!m.isSeen), to: [m]) } },
+            toggleFlag: { Task { await store.apply(.flag(!m.isFlagged), to: [m]) } },
+            archive: { Task { await store.apply(.archive, to: [m]) } },
+            trash: { Task { await store.apply(.trash, to: [m]) } }
+        )
+    }
+    #endif
+
     @ToolbarContentBuilder
     var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
@@ -331,7 +358,6 @@ struct MessageView: View {
                 } primaryAction: {
                     app.reply(to: summary, parsed: p, all: false)
                 }
-                .keyboardShortcut("r", modifiers: .command)
             }
             Button {
                 Task { await mail.apply(.flag(!summary.isFlagged), to: [summary]) }
@@ -368,14 +394,12 @@ struct MessageView: View {
                 } label: {
                     Label("Archiveer", systemImage: "archivebox")
                 }
-                .keyboardShortcut("e", modifiers: .command)
             }
             Button(role: .destructive) {
                 Task { await mail.apply(.trash, to: [summary]) }
             } label: {
                 Label("Verwijder", systemImage: "trash")
             }
-            .keyboardShortcut(.delete, modifiers: .command)
         }
     }
 }

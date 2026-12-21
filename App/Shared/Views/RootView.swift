@@ -362,23 +362,24 @@ struct PendingSendBar: View {
     var body: some View {
         TimelineView(.animation) { ctx in
             let left = max(0, pending.sendAt.timeIntervalSince(ctx.date))
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Image(systemName: "paperplane.fill")
                     .foregroundStyle(Color.accentColor)
                 Text("Versturen naar \(pending.message.to.first?.displayName ?? "…")")
-                    .font(.subheadline.weight(.medium))
                     .lineLimit(1)
-                Spacer()
                 Text("\(Int(left.rounded(.up)))")
-                    .font(.subheadline.monospacedDigit())
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
                 Button("Ongedaan maken", action: cancel)
-                    .font(.subheadline.weight(.semibold))
+                    .buttonStyle(.plain)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Color.accentColor)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .font(.callout)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
             .glassEffect(.regular, in: Capsule())
-            .padding(.horizontal)
+            .fixedSize()
         }
     }
 }
