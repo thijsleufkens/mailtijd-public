@@ -12,3 +12,7 @@ App/macOS/Mailtijd.entitlements
 
 # Serveradres van de mail-agent (lokaal)
 mail-agent/server.local
+
+# Privénotities; de repo is publiek
+CLAUDE.local.md
+docs/WENSEN.md

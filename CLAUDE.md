@@ -52,8 +52,8 @@ curl -sf -m 5 http://127.0.0.1:8901/_proxy >/dev/null && \
   `nl.thijsleufkens.qwen-tunnel`, log `/tmp/qwen-tunnel.log`). Vibe zegt "Sign in": Thijs logt
   opnieuw in met `vibe` in een terminal.
 
-## Strongbad (de VPS)
+## Deze repo is publiek
 
-Bereikbaar vanaf de Mac via ssh (adres in `mail-agent/server.local`, niet in git). De VPS-agent heeft een clone in
-`/home/agent/workspace/mailtijd` en werkt op `agent/…`-branches. Alles over de server staat in
-`../Strongbad/CLAUDE.md`; Qwen vanaf de Mac in `../Strongbad/docs/runbooks/host-qwen.md`.
+Ook `agent/…`-branches en de bouwlogs op `ci-log/…` zijn voor iedereen te lezen. Zet dus geen
+serveradres, privéadres, klantnaam of wachtwoord in code, docs, commits of tests. Privénotities
+staan in `CLAUDE.local.md` en `docs/WENSEN.md`; beide staan in `.gitignore`.
