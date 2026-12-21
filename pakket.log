@@ -1,0 +1,385 @@
+Building for debugging...
+[0/12] Write sources
+[1/12] Write soverin-mcp-entitlement.plist
+[1/12] Write sources
+[4/12] /Users/runner/work/mailtijd-public/mailtijd-public/.build/arm64-apple-macosx/debug/MailtijdKitPackageTests.derived/runner.swift
+[5/12] Write sources
+[6/12] Write swift-version-7974D3F7F03D5E95.txt
+[8/29] Compiling MailtijdKit CalDAVClient.swift
+[9/29] Compiling MailtijdKit DAVXML.swift
+[10/29] Compiling MailtijdKit ICalWriter.swift
+[11/29] Compiling MailtijdKit ICalendar.swift
+[12/29] Compiling MailtijdKit MeetingLink.swift
+[13/29] Compiling MailtijdKit RecurrenceRule.swift
+[14/29] Compiling MailtijdKit IMAPClient.swift
+[15/29] Compiling MailtijdKit IMAPConnection.swift
+[16/29] Emitting module MailtijdKit
+[17/29] Compiling MailtijdKit IMAPValue.swift
+[18/29] Compiling MailtijdKit HTMLCompose.swift
+[19/29] Compiling MailtijdKit HeaderEncoding.swift
+[20/29] Compiling MailtijdKit MIMEDecoding.swift
+[21/29] Compiling MailtijdKit MIMEMessage.swift
+[22/29] Compiling MailtijdKit MessageBuilder.swift
+[23/29] Compiling MailtijdKit RFC5322.swift
+[24/29] Compiling MailtijdKit Mail.swift
+[25/37] Compiling MailtijdKit ByteStream.swift
+[26/37] Compiling MailtijdKit Transports.swift
+[27/37] Compiling MailtijdKit SMTPClient.swift
+[28/37] Compiling MailtijdKit AgentLabels.swift
+[29/37] Compiling MailtijdKit QuickAdd.swift
+[30/37] Compiling MailtijdKit SearchQuery.swift
+[31/37] Compiling MailtijdKit Threads.swift
+[32/37] Compiling MailtijdKit Unsubscribe.swift
+[33/51] Emitting module SoverinMCP
+[34/51] Compiling SoverinMCP Tools.swift
+[35/51] Compiling SoverinMCP Config.swift
+[36/52] Compiling SoverinMCP main.swift
+[36/52] Write Objects.LinkFileList
+[37/52] Linking soverin-mcp
+[38/52] Applying soverin-mcp
+[40/52] Compiling MailtijdKitTests IntegrationTests.swift
+[41/52] Compiling MailtijdKitTests MIMEDecodingTests.swift
+[42/52] Compiling MailtijdKitTests MeetingLinkTests.swift
+[43/52] Compiling MailtijdKitTests MessageTests.swift
+[44/52] Compiling MailtijdKitTests QuickAddTests.swift
+[45/56] Compiling MailtijdKitTests AgentLabelTests.swift
+/Users/runner/work/mailtijd-public/mailtijd-public/Tests/MailtijdKitTests/IMAPTests.swift:153:17: warning: initialization of immutable value 'body' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+151 |             return "* 2 EXISTS\r\n* OK [UIDVALIDITY 77] ok\r\n* OK [UIDNEXT 13] ok\r\n\(tag) OK [READ-WRITE] SELECT klaar\r\n"
+152 |         case "FETCH":
+153 |             let body = "Subject: Hoi\r\n\r\nTekst"
+    |                 `- warning: initialization of immutable value 'body' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+154 |             return "* 1 FETCH (UID 11 FLAGS (\\Seen) INTERNALDATE \"19-Dec-2026 10:00:00 +0100\" RFC822.SIZE 900 ENVELOPE (\"Sat, 19 Dec 2026 10:00:00 +0100\" \"=?UTF-8?Q?Caf=C3=A9?=\" ((\"Jan\" NIL \"jan\" \"x.nl\")) ((\"Jan\" NIL \"jan\" \"x.nl\")) NIL ((NIL NIL \"thijs\" \"datawijs.nl\")) NIL NIL NIL \"<a@x.nl>\") BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"7BIT\" 5 1 NIL NIL NIL))\r\n* 2 FETCH (UID 12 FLAGS () ENVELOPE (\"Sat, 19 Dec 2026 11:00:00 +0100\" \"Tweede\" ((NIL NIL \"piet\" \"y.nl\")) NIL NIL NIL NIL NIL NIL NIL) BODYSTRUCTURE (\"TEXT\" \"PLAIN\" NIL NIL NIL \"7BIT\" 5 1 NIL NIL NIL))\r\n\(tag) OK FETCH klaar\r\n"
+155 |         case "UID":
+[46/56] Compiling MailtijdKitTests CalendarTests.swift
+/Users/runner/work/mailtijd-public/mailtijd-public/Tests/MailtijdKitTests/IMAPTests.swift:153:17: warning: initialization of immutable value 'body' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+151 |             return "* 2 EXISTS\r\n* OK [UIDVALIDITY 77] ok\r\n* OK [UIDNEXT 13] ok\r\n\(tag) OK [READ-WRITE] SELECT klaar\r\n"
+152 |         case "FETCH":
+153 |             let body = "Subject: Hoi\r\n\r\nTekst"
+    |                 `- warning: initialization of immutable value 'body' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+154 |             return "* 1 FETCH (UID 11 FLAGS (\\Seen) INTERNALDATE \"19-Dec-2026 10:00:00 +0100\" RFC822.SIZE 900 ENVELOPE (\"Sat, 19 Dec 2026 10:00:00 +0100\" \"=?UTF-8?Q?Caf=C3=A9?=\" ((\"Jan\" NIL \"jan\" \"x.nl\")) ((\"Jan\" NIL \"jan\" \"x.nl\")) NIL ((NIL NIL \"thijs\" \"datawijs.nl\")) NIL NIL NIL \"<a@x.nl>\") BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"7BIT\" 5 1 NIL NIL NIL))\r\n* 2 FETCH (UID 12 FLAGS () ENVELOPE (\"Sat, 19 Dec 2026 11:00:00 +0100\" \"Tweede\" ((NIL NIL \"piet\" \"y.nl\")) NIL NIL NIL NIL NIL NIL NIL) BODYSTRUCTURE (\"TEXT\" \"PLAIN\" NIL NIL NIL \"7BIT\" 5 1 NIL NIL NIL))\r\n\(tag) OK FETCH klaar\r\n"
+155 |         case "UID":
+[47/56] Compiling MailtijdKitTests ComposeAndInviteTests.swift
+/Users/runner/work/mailtijd-public/mailtijd-public/Tests/MailtijdKitTests/IMAPTests.swift:153:17: warning: initialization of immutable value 'body' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+151 |             return "* 2 EXISTS\r\n* OK [UIDVALIDITY 77] ok\r\n* OK [UIDNEXT 13] ok\r\n\(tag) OK [READ-WRITE] SELECT klaar\r\n"
+152 |         case "FETCH":
+153 |             let body = "Subject: Hoi\r\n\r\nTekst"
+    |                 `- warning: initialization of immutable value 'body' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+154 |             return "* 1 FETCH (UID 11 FLAGS (\\Seen) INTERNALDATE \"19-Dec-2026 10:00:00 +0100\" RFC822.SIZE 900 ENVELOPE (\"Sat, 19 Dec 2026 10:00:00 +0100\" \"=?UTF-8?Q?Caf=C3=A9?=\" ((\"Jan\" NIL \"jan\" \"x.nl\")) ((\"Jan\" NIL \"jan\" \"x.nl\")) NIL ((NIL NIL \"thijs\" \"datawijs.nl\")) NIL NIL NIL \"<a@x.nl>\") BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"7BIT\" 5 1 NIL NIL NIL))\r\n* 2 FETCH (UID 12 FLAGS () ENVELOPE (\"Sat, 19 Dec 2026 11:00:00 +0100\" \"Tweede\" ((NIL NIL \"piet\" \"y.nl\")) NIL NIL NIL NIL NIL NIL NIL) BODYSTRUCTURE (\"TEXT\" \"PLAIN\" NIL NIL NIL \"7BIT\" 5 1 NIL NIL NIL))\r\n\(tag) OK FETCH klaar\r\n"
+155 |         case "UID":
+[48/56] Compiling MailtijdKitTests DAVXMLTests.swift
+/Users/runner/work/mailtijd-public/mailtijd-public/Tests/MailtijdKitTests/IMAPTests.swift:153:17: warning: initialization of immutable value 'body' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+151 |             return "* 2 EXISTS\r\n* OK [UIDVALIDITY 77] ok\r\n* OK [UIDNEXT 13] ok\r\n\(tag) OK [READ-WRITE] SELECT klaar\r\n"
+152 |         case "FETCH":
+153 |             let body = "Subject: Hoi\r\n\r\nTekst"
+    |                 `- warning: initialization of immutable value 'body' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+154 |             return "* 1 FETCH (UID 11 FLAGS (\\Seen) INTERNALDATE \"19-Dec-2026 10:00:00 +0100\" RFC822.SIZE 900 ENVELOPE (\"Sat, 19 Dec 2026 10:00:00 +0100\" \"=?UTF-8?Q?Caf=C3=A9?=\" ((\"Jan\" NIL \"jan\" \"x.nl\")) ((\"Jan\" NIL \"jan\" \"x.nl\")) NIL ((NIL NIL \"thijs\" \"datawijs.nl\")) NIL NIL NIL \"<a@x.nl>\") BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"7BIT\" 5 1 NIL NIL NIL))\r\n* 2 FETCH (UID 12 FLAGS () ENVELOPE (\"Sat, 19 Dec 2026 11:00:00 +0100\" \"Tweede\" ((NIL NIL \"piet\" \"y.nl\")) NIL NIL NIL NIL NIL NIL NIL) BODYSTRUCTURE (\"TEXT\" \"PLAIN\" NIL NIL NIL \"7BIT\" 5 1 NIL NIL NIL))\r\n\(tag) OK FETCH klaar\r\n"
+155 |         case "UID":
+[49/56] Compiling MailtijdKitTests IMAPTests.swift
+/Users/runner/work/mailtijd-public/mailtijd-public/Tests/MailtijdKitTests/IMAPTests.swift:153:17: warning: initialization of immutable value 'body' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+151 |             return "* 2 EXISTS\r\n* OK [UIDVALIDITY 77] ok\r\n* OK [UIDNEXT 13] ok\r\n\(tag) OK [READ-WRITE] SELECT klaar\r\n"
+152 |         case "FETCH":
+153 |             let body = "Subject: Hoi\r\n\r\nTekst"
+    |                 `- warning: initialization of immutable value 'body' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+154 |             return "* 1 FETCH (UID 11 FLAGS (\\Seen) INTERNALDATE \"19-Dec-2026 10:00:00 +0100\" RFC822.SIZE 900 ENVELOPE (\"Sat, 19 Dec 2026 10:00:00 +0100\" \"=?UTF-8?Q?Caf=C3=A9?=\" ((\"Jan\" NIL \"jan\" \"x.nl\")) ((\"Jan\" NIL \"jan\" \"x.nl\")) NIL ((NIL NIL \"thijs\" \"datawijs.nl\")) NIL NIL NIL \"<a@x.nl>\") BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"7BIT\" 5 1 NIL NIL NIL))\r\n* 2 FETCH (UID 12 FLAGS () ENVELOPE (\"Sat, 19 Dec 2026 11:00:00 +0100\" \"Tweede\" ((NIL NIL \"piet\" \"y.nl\")) NIL NIL NIL NIL NIL NIL NIL) BODYSTRUCTURE (\"TEXT\" \"PLAIN\" NIL NIL NIL \"7BIT\" 5 1 NIL NIL NIL))\r\n\(tag) OK FETCH klaar\r\n"
+155 |         case "UID":
+[50/56] Emitting module MailtijdKitTests
+[51/56] Compiling MailtijdKitTests RFC5322Tests.swift
+[52/56] Compiling MailtijdKitTests SearchQueryTests.swift
+[53/56] Compiling MailtijdKitTests ThreadsTests.swift
+[54/56] Compiling MailtijdKitTests UnsubscribeTests.swift
+[55/58] Emitting module MailtijdKitPackageTests
+[56/58] Compiling MailtijdKitPackageTests runner.swift
+[56/58] Write Objects.LinkFileList
+[57/58] Linking MailtijdKitPackageTests
+Build complete! (26.46s)
+Test Suite 'All tests' started at 2026-12-21 19:39:23.343.
+Test Suite 'All tests' passed at 2026-12-21 19:39:23.347.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.005) seconds
+◇ Test run started.
+↳ Testing Library Version: 1902
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Snel toevoegen" started.
+◇ Suite "Vergaderlinks" started.
+◇ Suite "Zoekoperatoren" started.
+◇ Suite "Agenda" started.
+◇ Suite "Afmelden" started.
+◇ Suite "Gesprekken en inbox-indeling" started.
+◇ Suite "WebDAV-XML" started.
+◇ Suite "Agent-labels" started.
+◇ Suite "Opgemaakte mail en uitnodigingen" started.
+◇ Suite "MIME-decodering" started.
+◇ Suite "IMAP" started.
+◇ Suite "Berichten lezen en schrijven" started.
+◇ Suite "RFC 5322 adressen en datums" started.
+◇ Test datumZonderJaarRoltDoor() started.
+◇ Test operatoren() started.
+◇ Test lokaalFilter() started.
+◇ Test ongeldig() started.
+◇ Test datums() started.
+◇ Test teamsInDescription() started.
+◇ Test onbekendEnLeeg() started.
+◇ Test locatieMetBij() started.
+◇ Test zonderDatumIsVandaag() started.
+◇ Test volgendeWeek() started.
+◇ Test imap() started.
+◇ Test urlGaatVoorDescription() started.
+◇ Test meetInURL() started.
+◇ Test spreektaalTijden() started.
+◇ Test engelsEnHoofdletters() started.
+◇ Test numeriekeDatums() started.
+◇ Test webexEnTeamsLiveEnZoomMy() started.
+◇ Test zoomInLocation() started.
+◇ Test duur() started.
+◇ Test afsluitendeLeestekensErAf() started.
+◇ Test weekdagVandaagTeltNiet() started.
+◇ Test gewoneWebsiteTeltNiet() started.
+◇ Test andereVergaderlinkInLocation() started.
+◇ Test bereiken() started.
+◇ Test morgenMetTijdEnLocatie() started.
+◇ Test schrijvenEnTerugLezen() started.
+◇ Test geenLinkGeenVergadering() started.
+◇ Test meerdaagsBinnenVenster() started.
+◇ Test maandelijks31SlaatKorteMaandenOver() started.
+◇ Test eenKlikVerzoek() started.
+◇ Test uitnodigingBeantwoorden() started.
+◇ Test alleenWebpagina() started.
+◇ Test werkdagenMetInterval() started.
+◇ Test jaarlijksEnUntil() started.
+◇ Test mailZonderOnderwerpKrijgtUnsubscribe() started.
+◇ Test zonderPostLieverMailDanWebpagina() started.
+◇ Test videoLink() started.
+◇ Test httpTeltNietEnOnzinGeeftNil() started.
+◇ Test eenKlikAlsPostErbijStaat() started.
+◇ Test heleDagEnDuur() started.
+◇ Test gelijkOnderwerpZonderVoorvoegselBlijftLos() started.
+◇ Test wekelijksMetZomertijd() started.
+◇ Test onderwerpNormaliseren() started.
+◇ Test deelnameZetten() started.
+◇ Test ontbrekendTussenbericht() started.
+◇ Test koppelenViaHeaders() started.
+◇ Test ontvouwenEnEscapes() started.
+◇ Test maandelijksLaatsteVrijdagEnSetpos() started.
+◇ Test uitbreidenMetUitzonderingen() started.
+◇ Test onderwerpAlsTerugval() started.
+◇ Test indelingOverrides() started.
+◇ Test indelingSignalen() started.
+◇ Test dubbelOpId() started.
+◇ Test gesprekEigenschappen() started.
+◇ Test calendarDataEnSync() started.
+◇ Test geenMultistatus() started.
+◇ Test dom() started.
+◇ Test multistatusAgendas() started.
+◇ Test phishing() started.
+◇ Test belangrijk() started.
+◇ Test categorieUitFlags() started.
+◇ Test geboekt() started.
+◇ Test tegenvoorstel() started.
+◇ Test dataPlaatjesWordenCid() started.
+◇ Test uitnodigingInAlternative() started.
+◇ Test encodedWordQ() started.
+◇ Test qpHardeRegeleindeBlijft() started.
+◇ Test base64MetRegeleindenEnZonderPadding() started.
+◇ Test charsetWindows1252EuroEnAanhalingstekens() started.
+◇ Test afzeggingMetCancel() started.
+◇ Test htmlMetInlinePlaatjeEnBijlage() started.
+◇ Test encodedWordMetGewoneTekst() started.
+◇ Test encodedWordKapotBlijftStaan() started.
+◇ Test antwoordZonderServermail() started.
+◇ Test citaatZonderScripts() started.
+◇ Test mutf7() started.
+◇ Test alleenTekstBlijftEenvoudig() started.
+◇ Test encodedWordAangrenzendWitruimteWeg() started.
+◇ Test tokenizerLijstenLiteralsEnSecties() started.
+◇ Test literalLengte() started.
+◇ Test charsetLatin9Euro() started.
+◇ Test idleStoptNaTimeout() started.
+◇ Test serverHeeftUitgenodigd() started.
+◇ Test charsetLatin1() started.
+◇ Test idleStoptBijNieuwBericht() started.
+◇ Test handtekeningMetLinks() started.
+◇ Test charsetKapotteUTF8ValtTerug() started.
+◇ Test qpOngeldigBlijftStaan() started.
+◇ Test untaggedVarianten() started.
+◇ Test rollen() started.
+◇ Test zonderGenodigdenGeenOrganisator() started.
+◇ Test charsetOnbekendIsUTF8() started.
+◇ Test deelnemersTerugzetten() started.
+◇ Test base64Leeg() started.
+◇ Test submappenOnderHunOuder() started.
+◇ Test wijzigenBehoudtAntwoordEnVerwijdertAfvallers() started.
+◇ Test clientTegenNepServer() started.
+◇ Test uitnodigingImporteren() started.
+◇ Test qpZachteAfbreking() started.
+◇ Test headerHints() started.
+◇ Test nieuweAfspraakMetGenodigden() started.
+◇ Test encodedWordTaalSuffix() started.
+◇ Test uidSet() started.
+◇ Test qpHexBeideKasten() started.
+◇ Test encodedWordBKleineLetters() started.
+◇ Test bijlagenUitBodystructure() started.
+◇ Test opbouwEnTerugLezen() started.
+◇ Test qpCoderingRondreis() started.
+◇ Test onderwerpen() started.
+◇ Test kaalAdres() started.
+◇ Test outlookBericht() started.
+◇ Test legeElementenEnRommel() started.
+◇ Test commentaarNaastNaamGenegeerd() started.
+◇ Test dotStuffing() started.
+◇ Test kaalBerichtZonderMIME() started.
+◇ Test htmlNaarTekst() started.
+◇ Test internalDate() started.
+◇ Test groepen() started.
+◇ Test smtpTegenNepServer() started.
+◇ Test datumMetCommentaarEnOudeZone() started.
+◇ Test rfc2231Vervolg() started.
+◇ Test datumTweecijferigJaar() started.
+◇ Test datumVolledig() started.
+◇ Test opmaak() started.
+◇ Test naamEnHoekhaken() started.
+◇ Test commentaarAlsNaam() started.
+◇ Test datumOngeldig() started.
+◇ Test kommaBinnenAanhalingstekens() started.
+◇ Test datumZonderDagEnSeconden() started.
+✔ Test operatoren() passed after 0.019 seconds.
+✔ Test ongeldig() passed after 0.019 seconds.
+✔ Test datumZonderJaarRoltDoor() passed after 0.019 seconds.
+✔ Test lokaalFilter() passed after 0.020 seconds.
+✔ Test datums() passed after 0.020 seconds.
+✔ Test onbekendEnLeeg() passed after 0.020 seconds.
+✔ Test locatieMetBij() passed after 0.020 seconds.
+✔ Test zonderDatumIsVandaag() passed after 0.020 seconds.
+✔ Test imap() passed after 0.020 seconds.
+✔ Test volgendeWeek() passed after 0.020 seconds.
+✔ Test spreektaalTijden() passed after 0.020 seconds.
+✔ Test meetInURL() passed after 0.020 seconds.
+✔ Test engelsEnHoofdletters() passed after 0.020 seconds.
+✔ Test urlGaatVoorDescription() passed after 0.020 seconds.
+✔ Test numeriekeDatums() passed after 0.020 seconds.
+✔ Test teamsInDescription() passed after 0.020 seconds.
+✔ Test zoomInLocation() passed after 0.020 seconds.
+✔ Test webexEnTeamsLiveEnZoomMy() passed after 0.020 seconds.
+✔ Test afsluitendeLeestekensErAf() passed after 0.020 seconds.
+✔ Test gewoneWebsiteTeltNiet() passed after 0.020 seconds.
+✔ Test andereVergaderlinkInLocation() passed after 0.020 seconds.
+✔ Test duur() passed after 0.020 seconds.
+✔ Test morgenMetTijdEnLocatie() passed after 0.020 seconds.
+✔ Test bereiken() passed after 0.020 seconds.
+✔ Test geenLinkGeenVergadering() passed after 0.020 seconds.
+✔ Test weekdagVandaagTeltNiet() passed after 0.020 seconds.
+✔ Test meerdaagsBinnenVenster() passed after 0.020 seconds.
+✔ Test schrijvenEnTerugLezen() passed after 0.020 seconds.
+✔ Test uitnodigingBeantwoorden() passed after 0.020 seconds.
+✔ Test alleenWebpagina() passed after 0.020 seconds.
+✔ Test eenKlikVerzoek() passed after 0.020 seconds.
+✔ Test jaarlijksEnUntil() passed after 0.020 seconds.
+✔ Test mailZonderOnderwerpKrijgtUnsubscribe() passed after 0.020 seconds.
+✔ Test zonderPostLieverMailDanWebpagina() passed after 0.020 seconds.
+✔ Test maandelijks31SlaatKorteMaandenOver() passed after 0.020 seconds.
+✔ Test videoLink() passed after 0.020 seconds.
+✔ Test httpTeltNietEnOnzinGeeftNil() passed after 0.020 seconds.
+✔ Test werkdagenMetInterval() passed after 0.020 seconds.
+✔ Test eenKlikAlsPostErbijStaat() passed after 0.020 seconds.
+✔ Test heleDagEnDuur() passed after 0.020 seconds.
+✔ Test wekelijksMetZomertijd() passed after 0.020 seconds.
+✔ Test onderwerpNormaliseren() passed after 0.020 seconds.
+✔ Test deelnameZetten() passed after 0.020 seconds.
+✔ Test ontbrekendTussenbericht() passed after 0.020 seconds.
+✔ Test koppelenViaHeaders() passed after 0.020 seconds.
+✔ Test gelijkOnderwerpZonderVoorvoegselBlijftLos() passed after 0.020 seconds.
+✔ Test ontvouwenEnEscapes() passed after 0.020 seconds.
+✔ Test onderwerpAlsTerugval() passed after 0.019 seconds.
+✔ Test indelingOverrides() passed after 0.019 seconds.
+✔ Test indelingSignalen() passed after 0.019 seconds.
+✔ Test dubbelOpId() passed after 0.019 seconds.
+✔ Test gesprekEigenschappen() passed after 0.019 seconds.
+✔ Test maandelijksLaatsteVrijdagEnSetpos() passed after 0.020 seconds.
+✔ Test geenMultistatus() passed after 0.019 seconds.
+✔ Test uitbreidenMetUitzonderingen() passed after 0.020 seconds.
+✔ Test calendarDataEnSync() passed after 0.019 seconds.
+✔ Test phishing() passed after 0.019 seconds.
+✔ Test belangrijk() passed after 0.019 seconds.
+✔ Test categorieUitFlags() passed after 0.019 seconds.
+✔ Test geboekt() passed after 0.019 seconds.
+✔ Test multistatusAgendas() passed after 0.019 seconds.
+✔ Test dataPlaatjesWordenCid() passed after 0.019 seconds.
+✔ Test dom() passed after 0.020 seconds.
+✔ Test encodedWordQ() passed after 0.019 seconds.
+✔ Test qpHardeRegeleindeBlijft() passed after 0.019 seconds.
+✔ Test uitnodigingInAlternative() passed after 0.019 seconds.
+✔ Test tegenvoorstel() passed after 0.019 seconds.
+✔ Test base64MetRegeleindenEnZonderPadding() passed after 0.019 seconds.
+✔ Test charsetWindows1252EuroEnAanhalingstekens() passed after 0.019 seconds.
+✔ Test encodedWordMetGewoneTekst() passed after 0.019 seconds.
+✔ Test encodedWordKapotBlijftStaan() passed after 0.019 seconds.
+✔ Test afzeggingMetCancel() passed after 0.019 seconds.
+✔ Test htmlMetInlinePlaatjeEnBijlage() passed after 0.019 seconds.
+✔ Test mutf7() passed after 0.019 seconds.
+✔ Test tokenizerLijstenLiteralsEnSecties() passed after 0.019 seconds.
+✔ Test encodedWordAangrenzendWitruimteWeg() passed after 0.019 seconds.
+✔ Test alleenTekstBlijftEenvoudig() passed after 0.019 seconds.
+✔ Test literalLengte() passed after 0.019 seconds.
+✔ Test charsetLatin9Euro() passed after 0.019 seconds.
+✔ Test antwoordZonderServermail() passed after 0.019 seconds.
+✔ Test charsetLatin1() passed after 0.019 seconds.
+✔ Test idleStoptBijNieuwBericht() passed after 0.019 seconds.
+✔ Test serverHeeftUitgenodigd() passed after 0.019 seconds.
+✔ Test handtekeningMetLinks() passed after 0.019 seconds.
+✔ Test charsetKapotteUTF8ValtTerug() passed after 0.019 seconds.
+✔ Test untaggedVarianten() passed after 0.019 seconds.
+✔ Test qpOngeldigBlijftStaan() passed after 0.019 seconds.
+✔ Test rollen() passed after 0.019 seconds.
+✔ Test charsetOnbekendIsUTF8() passed after 0.019 seconds.
+✔ Test zonderGenodigdenGeenOrganisator() passed after 0.019 seconds.
+✔ Test base64Leeg() passed after 0.019 seconds.
+✔ Test citaatZonderScripts() passed after 0.020 seconds.
+✔ Test submappenOnderHunOuder() passed after 0.019 seconds.
+✔ Test deelnemersTerugzetten() passed after 0.019 seconds.
+✔ Test clientTegenNepServer() passed after 0.019 seconds.
+✔ Test qpZachteAfbreking() passed after 0.019 seconds.
+✔ Test headerHints() passed after 0.019 seconds.
+✔ Test nieuweAfspraakMetGenodigden() passed after 0.019 seconds.
+✔ Test uidSet() passed after 0.019 seconds.
+✔ Test encodedWordTaalSuffix() passed after 0.019 seconds.
+✔ Test qpHexBeideKasten() passed after 0.019 seconds.
+✔ Test encodedWordBKleineLetters() passed after 0.019 seconds.
+✔ Test bijlagenUitBodystructure() passed after 0.019 seconds.
+✔ Test wijzigenBehoudtAntwoordEnVerwijdertAfvallers() passed after 0.019 seconds.
+✔ Test uitnodigingImporteren() passed after 0.019 seconds.
+✔ Test onderwerpen() passed after 0.019 seconds.
+✔ Test kaalAdres() passed after 0.019 seconds.
+✔ Test qpCoderingRondreis() passed after 0.019 seconds.
+✔ Test legeElementenEnRommel() passed after 0.018 seconds.
+✔ Test commentaarNaastNaamGenegeerd() passed after 0.018 seconds.
+✔ Test dotStuffing() passed after 0.018 seconds.
+✔ Test kaalBerichtZonderMIME() passed after 0.018 seconds.
+✔ Test opbouwEnTerugLezen() passed after 0.019 seconds.
+✔ Test internalDate() passed after 0.017 seconds.
+✔ Test groepen() passed after 0.017 seconds.
+✔ Test smtpTegenNepServer() passed after 0.017 seconds.
+✔ Test datumMetCommentaarEnOudeZone() passed after 0.017 seconds.
+✔ Test htmlNaarTekst() passed after 0.017 seconds.
+✔ Test datumTweecijferigJaar() passed after 0.017 seconds.
+✔ Test datumVolledig() passed after 0.017 seconds.
+✔ Test rfc2231Vervolg() passed after 0.017 seconds.
+✔ Test naamEnHoekhaken() passed after 0.017 seconds.
+✔ Test opmaak() passed after 0.017 seconds.
+✔ Test commentaarAlsNaam() passed after 0.017 seconds.
+✔ Test datumOngeldig() passed after 0.017 seconds.
+✔ Test kommaBinnenAanhalingstekens() passed after 0.017 seconds.
+✔ Test datumZonderDagEnSeconden() passed after 0.017 seconds.
+✔ Test outlookBericht() passed after 0.018 seconds.
+✔ Suite "Zoekoperatoren" passed after 0.022 seconds.
+✔ Suite "Snel toevoegen" passed after 0.022 seconds.
+✔ Suite "Vergaderlinks" passed after 0.022 seconds.
+✔ Suite "Afmelden" passed after 0.022 seconds.
+✔ Suite "Agenda" passed after 0.022 seconds.
+✔ Suite "WebDAV-XML" passed after 0.022 seconds.
+✔ Suite "Gesprekken en inbox-indeling" passed after 0.022 seconds.
+✔ Suite "Agent-labels" passed after 0.022 seconds.
+✔ Suite "Opgemaakte mail en uitnodigingen" passed after 0.022 seconds.
+✔ Suite "Berichten lezen en schrijven" passed after 0.021 seconds.
+✔ Suite "MIME-decodering" passed after 0.022 seconds.
+✔ Suite "RFC 5322 adressen en datums" passed after 0.022 seconds.
+✔ Test idleStoptNaTimeout() passed after 0.256 seconds.
+✔ Suite "IMAP" passed after 0.258 seconds.
+✔ Test run with 129 tests in 13 suites passed after 0.259 seconds.

@@ -1,0 +1,15 @@
+** BUILD SUCCEEDED **
+/Users/runner/work/mailtijd-public/mailtijd-public/App/Shared/Model/Keychain.swift:16:36: warning: main actor-isolated static property 'firstID' can not be referenced from a nonisolated context
+/Users/runner/work/mailtijd-public/mailtijd-public/App/Shared/Model/MailStore.swift:108:41: warning: converting non-Sendable function value to '@Sendable () -> (Endpoint, MailCredentials)' may introduce data races
+/Users/runner/work/mailtijd-public/mailtijd-public/App/Shared/Model/MailStore.swift:371:91: warning: reference to captured var 'back' in concurrently-executing code; this is an error in the Swift 6 language mode
+/Users/runner/work/mailtijd-public/mailtijd-public/App/Shared/Model/MailStore.swift:373:91: warning: reference to captured var 'back' in concurrently-executing code; this is an error in the Swift 6 language mode
+/Users/runner/work/mailtijd-public/mailtijd-public/App/Shared/Model/MailStore.swift:516:26: warning: main actor-isolated property 'imapEndpoint' can not be referenced from a nonisolated context
+/Users/runner/work/mailtijd-public/mailtijd-public/App/Shared/Model/MailStore.swift:517:49: warning: main actor-isolated property 'login' can not be referenced from a nonisolated context
+/Users/runner/work/mailtijd-public/mailtijd-public/App/Shared/Model/People.swift:20:39: warning: reference to captured var 'self' in concurrently-executing code; this is an error in the Swift 6 language mode
+/Users/runner/work/mailtijd-public/mailtijd-public/App/Shared/Model/People.swift:20:60: warning: reference to captured var 'self' in concurrently-executing code; this is an error in the Swift 6 language mode
+/Users/runner/work/mailtijd-public/mailtijd-public/App/Shared/Model/People.swift:35:17: warning: reference to captured var 'self' in concurrently-executing code; this is an error in the Swift 6 language mode
+/Users/runner/work/mailtijd-public/mailtijd-public/App/Shared/Model/People.swift:35:35: warning: reference to captured var 'found' in concurrently-executing code; this is an error in the Swift 6 language mode
+/Users/runner/work/mailtijd-public/mailtijd-public/App/Shared/Model/People.swift:36:17: warning: reference to captured var 'self' in concurrently-executing code; this is an error in the Swift 6 language mode
+/Users/runner/work/mailtijd-public/mailtijd-public/App/Shared/Views/Settings/AccountEditor.swift:258:18: warning: case is already handled by previous patterns; consider removing it
+2026-12-21 19:40:35.747 appintentsmetadataprocessor[3730:14818] warning: Metadata extraction skipped. No AppIntents.framework dependency found.
+Ignoring --strip-bitcode because --sign was not passed
