@@ -145,6 +145,7 @@ struct MessageActions {
     var reply: (() -> Void)?
     var replyAll: (() -> Void)?
     var forward: (() -> Void)?
+    var print: (() -> Void)?
     var toggleRead: () -> Void
     var toggleFlag: () -> Void
     var archive: () -> Void
@@ -167,6 +168,11 @@ struct MessageCommands: Commands {
     @FocusedValue(\.messageActions) private var actions
 
     var body: some Commands {
+        CommandGroup(replacing: .printItem) {
+            Button("Druk af…") { actions?.print?() }
+                .keyboardShortcut("p", modifiers: .command)
+                .disabled(actions?.print == nil)
+        }
         CommandMenu("Bericht") {
             Button("Beantwoord") { actions?.reply?() }
                 .keyboardShortcut("r", modifiers: .command)

@@ -337,6 +337,7 @@ struct MessageView: View {
             reply: p.map { p in { app.reply(to: m, parsed: p, all: false) } },
             replyAll: p.map { p in { app.reply(to: m, parsed: p, all: true) } },
             forward: p.map { p in { app.forward(p) } },
+            print: p.map { p in { [allowRemote] in MessagePrinter.print(m, parsed: p, allowRemote: allowRemote) } },
             toggleRead: { Task { await store.apply(.markRead(!m.isSeen), to: [m]) } },
             toggleFlag: { Task { await store.apply(.flag(!m.isFlagged), to: [m]) } },
             archive: { Task { await store.apply(.archive, to: [m]) } },
@@ -353,6 +354,8 @@ struct MessageView: View {
                     Button("Beantwoord", systemImage: "arrowshape.turn.up.left") { app.reply(to: summary, parsed: p, all: false) }
                     Button("Allen beantwoorden", systemImage: "arrowshape.turn.up.left.2") { app.reply(to: summary, parsed: p, all: true) }
                     Button("Stuur door", systemImage: "arrowshape.turn.up.right") { app.forward(p) }
+                    Divider()
+                    Button("Druk af…", systemImage: "printer") { MessagePrinter.print(summary, parsed: p, allowRemote: allowRemote) }
                 } label: {
                     Label("Beantwoord", systemImage: "arrowshape.turn.up.left")
                 } primaryAction: {
