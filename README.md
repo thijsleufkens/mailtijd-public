@@ -104,7 +104,7 @@ Tests/                 151 tests, waarvan 3 tegen echte Dovecot + Radicale
 App/Shared/            SwiftUI-app (iOS + macOS)
 scripts/toets.sh       tests draaien op Linux in docker (zo werkt de agent op de VPS)
 scripts/integratie/    Dovecot + Radicale voor de integratietests
-.github/workflows/     bouwt iOS + Mac op een macOS-runner; log op branch ci-log/<branch>
+.github/workflows/     controleert agent-branches (of met de hand) op een macOS-runner; log op branch ci-log/<branch>
 ```
 
 Zonder Xcode te openen: `scripts/mac-start.sh` bouwt de Mac-app (ad-hoc ondertekend, in

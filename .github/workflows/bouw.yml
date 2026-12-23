@@ -3,9 +3,10 @@ name: Bouw
 # Bouwt de iOS- en Mac-app (zonder ondertekening) en draait de pakkettests.
 # Het resultaat komt op branch ci-log/<branch>, zodat de agent op de VPS het met
 # alleen een deploy-key kan lezen.
+# Niet op main: daar is al op de Mac getest en gebouwd. Met de hand starten kan wel.
 on:
   push:
-    branches: [main, "agent/**"]
+    branches: ["agent/**"]
   workflow_dispatch:
 
 permissions:
