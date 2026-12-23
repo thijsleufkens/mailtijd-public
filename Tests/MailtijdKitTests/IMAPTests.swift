@@ -63,7 +63,7 @@ final class ScriptedStream: ByteStream, @unchecked Sendable {
         }
     }
 
-    func close() async {}
+    func close() async { push([]) }
 }
 
 @Suite("IMAP")

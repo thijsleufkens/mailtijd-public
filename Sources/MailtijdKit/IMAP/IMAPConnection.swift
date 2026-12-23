@@ -21,6 +21,14 @@ public enum IMAPUntagged: Equatable, Sendable {
     case status(mailbox: String, values: [String: Int])
     case flags([String])
     case other(String)
+
+    /// Er is iets veranderd in de geopende map.
+    var isChange: Bool {
+        switch self {
+        case .exists, .expunge, .fetch: return true
+        default: return false
+        }
+    }
 }
 
 public struct IMAPResponse: Sendable {
@@ -37,7 +45,8 @@ public enum IMAPCommandPart: Sendable {
 
 /// Laag niveau: één IMAP-verbinding, één commando tegelijk.
 public actor IMAPConnection {
-    private let stream: ByteStream
+    private let stream: TimeLimitedStream
+    private let responseTimeout: Duration
     private let reader: LineReader
     private var tagCounter = 0
     private var busy = false
@@ -48,9 +57,12 @@ public actor IMAPConnection {
     public private(set) var selected: String?
     private var status = MailboxStatus(exists: 0, uidValidity: 0, uidNext: nil, unseen: nil)
 
-    public init(stream: ByteStream) {
-        self.stream = stream
-        self.reader = LineReader(stream)
+    /// `responseTimeout`: zo lang mag de server zwijgen terwijl wij op antwoord wachten.
+    public init(stream: ByteStream, responseTimeout: Duration = .seconds(60)) {
+        let limited = TimeLimitedStream(stream, limit: responseTimeout)
+        self.stream = limited
+        self.responseTimeout = responseTimeout
+        self.reader = LineReader(limited)
     }
 
     // MARK: - Slot
@@ -248,12 +260,18 @@ public actor IMAPConnection {
     // MARK: - IDLE
 
     private var idleTag: String?
+    /// Sluit de verbinding als de server na DONE niets meer laat horen.
+    private var doneTimer: Task<Void, Error>?
 
     /// Stuurt DONE als er een IDLE loopt die nog niet beëindigd is. Mag vanuit een timer
     /// of bij annulering komen; de leeslus in idle() leest daarna de tagged OK.
     private func endIdle() async {
         guard idleTag != nil else { return }
         idleTag = nil
+        doneTimer = Task { [stream, responseTimeout] in
+            try await Task.sleep(for: responseTimeout)
+            await stream.expire()
+        }
         try? await stream.send(Array("DONE\r\n".utf8))
     }
 
@@ -265,20 +283,33 @@ public actor IMAPConnection {
         if let mailbox, selected != mailbox { try await selectLocked(mailbox) }
         let tag = nextTag()
         try await stream.send(Array("\(tag) IDLE\r\n".utf8))
-        let first = try await readRawResponse()
-        guard first.first == UInt8(ascii: "+") else {
-            let (_, _, text) = Self.parseTagged(first, tag: tag)
-            throw IMAPError.bad("IDLE geweigerd: \(text)")
+        let tagPrefix = Array((tag + " ").utf8)
+        var early: [IMAPUntagged] = []
+        while true {
+            let raw = try await readRawResponse()
+            if raw.first == UInt8(ascii: "+") { break }
+            if raw.starts(with: tagPrefix) {
+                throw IMAPError.bad("IDLE geweigerd: \(Self.parseTagged(raw, tag: tag).2)")
+            }
+            // Wat er sinds het vorige commando gebeurde, mag de server vóór de "+" melden.
+            if let u = Self.parseUntagged(raw) { early.append(u) }
         }
         idleTag = tag
+        stream.limit = nil
         let timer = Task { [weak self] in
-            try? await Task.sleep(for: timeout)
+            try await Task.sleep(for: timeout)
             await self?.endIdle()
         }
-        defer { timer.cancel() }
+        defer {
+            timer.cancel()
+            doneTimer?.cancel()
+            doneTimer = nil
+            idleTag = nil
+            stream.limit = responseTimeout
+        }
+        if early.contains(where: \.isChange) { await endIdle() }
         return try await withTaskCancellationHandler {
-            var events: [IMAPUntagged] = []
-            let tagPrefix = Array((tag + " ").utf8)
+            var events = early
             while true {
                 let raw = try await readRawResponse()
                 if raw.starts(with: tagPrefix) {
@@ -289,14 +320,8 @@ public actor IMAPConnection {
                 }
                 guard let u = Self.parseUntagged(raw) else { continue }
                 events.append(u)
-                switch u {
-                case .exists, .expunge, .fetch:
-                    await endIdle()
-                case .condition("BYE", _, let text):
-                    throw IMAPError.bye(text)
-                default:
-                    break
-                }
+                if case .condition("BYE", _, let text) = u { throw IMAPError.bye(text) }
+                if u.isChange { await endIdle() }
             }
         } onCancel: {
             Task { await self.endIdle() }

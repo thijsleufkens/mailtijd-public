@@ -19,14 +19,23 @@ public actor IMAPClient {
     }
 
     /// Verbinden, begroeting lezen en inloggen.
-    public static func connect(endpoint: Endpoint, credentials: MailCredentials, connector: Connector) async throws -> IMAPClient {
+    public static func connect(endpoint: Endpoint, credentials: MailCredentials, connector: Connector,
+                               responseTimeout: Duration = .seconds(60)) async throws -> IMAPClient {
         let stream = try await connector.connect(to: endpoint)
-        let conn = IMAPConnection(stream: stream)
-        try await conn.open()
-        let client = IMAPClient(connection: conn)
-        try await client.login(credentials)
-        return client
+        let conn = IMAPConnection(stream: stream, responseTimeout: responseTimeout)
+        do {
+            try await conn.open()
+            let client = IMAPClient(connection: conn)
+            try await client.login(credentials)
+            return client
+        } catch {
+            await conn.close()
+            throw error
+        }
     }
+
+    /// Meteen dicht, zonder afscheid. Voor een verbinding die waarschijnlijk al dood is.
+    public func close() async { await connection.close() }
 
     func login(_ c: MailCredentials) async throws {
         if IMAPQuote.canQuote(c.username) && IMAPQuote.canQuote(c.password) {
@@ -411,12 +420,7 @@ public actor IMAPClient {
             return true
         }
         let events = try await connection.idle(in: mailbox, timeout: timeout)
-        return events.contains {
-            switch $0 {
-            case .exists, .expunge, .fetch: return true
-            default: return false
-            }
-        }
+        return events.contains(where: \.isChange)
     }
 
     /// Compacte UID-set: 1,2,3,7 → "1:3,7".

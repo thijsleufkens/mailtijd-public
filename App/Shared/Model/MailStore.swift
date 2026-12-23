@@ -59,6 +59,7 @@ final class MailStore {
     let cache: DiskCache
     var session: IMAPSession
     private var idleTask: Task<Void, Never>?
+    @ObservationIgnored private var inboxCheckedAt = Date.distantPast
     let account: () -> AccountSettings
 
     /// UserDefaults-sleutel voor dit account (het eerste account houdt de oude naam).
@@ -178,7 +179,10 @@ final class MailStore {
         unread[mailbox] = result.serverCount > Self.fullLoadLimit ? result.unread : fresh.filter { !$0.isSeen }.count
         cache.saveList(fresh, mailbox: mailbox)
         // Bij de inbox meteen ook "wacht op antwoord" bijwerken (voor Vandaag).
-        if mailbox == inbox?.path { await loadWaiting() }
+        if mailbox == inbox?.path {
+            inboxCheckedAt = Date()
+            await loadWaiting()
+        }
     }
 
     /// Markeert alle ongelezen berichten in een map als gelezen, ook die nog niet geladen
@@ -403,26 +407,29 @@ final class MailStore {
         guard account().isComplete else { return }
         let provider = Self.makeProvider(accountID, account)
         idleTask = Task { [weak self] in
-            var backoff: UInt64 = 2
-            while !Task.isCancelled {
-                do {
-                    let (endpoint, creds) = provider()
-                    let watcher = try await IMAPClient.connect(endpoint: endpoint, credentials: creds, connector: NetworkConnector())
-                    backoff = 2
-                    while !Task.isCancelled {
-                        let changed = try await watcher.waitForChanges(mailbox: "INBOX")
-                        if changed, let self {
-                            try? await self.refresh(self.inbox?.path ?? "INBOX")
-                            await self.notifyNewMail()
-                        }
-                    }
-                    await watcher.logout()
-                } catch {
-                    try? await Task.sleep(nanoseconds: backoff * 1_000_000_000)
-                    backoff = min(backoff * 2, 300)
-                }
-            }
+            await InboxWatcher.run(connect: {
+                let (endpoint, creds) = provider()
+                return try await IMAPClient.connect(endpoint: endpoint, credentials: creds, connector: NetworkConnector())
+            }, onChange: { await self?.checkInbox() })
         }
+    }
+
+    /// Haalt de inbox stil op (zonder foutbalk) en meldt wat nieuw is.
+    func checkInbox() async {
+        if inbox == nil { await refreshAll() } else { try? await refresh(inbox?.path ?? "INBOX") }
+        await notifyNewMail()
+    }
+
+    /// Vangnet: is de inbox een tijd niet bijgewerkt, dan zelf kijken.
+    func checkInboxIfStale(after seconds: TimeInterval) async {
+        if Date().timeIntervalSince(inboxCheckedAt) > seconds { await checkInbox() }
+    }
+
+    /// Na slaapstand of een ander netwerk: oude verbindingen weg en opnieuw beginnen.
+    func reconnect() async {
+        await session.drop()
+        startWatching()
+        armQueue()
     }
 
     /// Meldt nieuwe mail in de inbox en werkt het badge-getal bij.
@@ -458,6 +465,7 @@ final class MailStore {
         case IMAPError.bye: return "De server verbrak de verbinding."
         case NetError.connectFailed(let t): return "Geen verbinding: \(t)"
         case NetError.connectionClosed: return "Verbinding verbroken."
+        case NetError.timeout: return "De server reageert niet."
         case SMTPError.authenticationFailed: return "Inloggen voor verzenden mislukt. Klopt het app-wachtwoord?"
         case SMTPError.recipientRejected(let r, _): return "Adres geweigerd: \(r)"
         case SMTPError.deliveryUncertain: return SendQueue.uncertain

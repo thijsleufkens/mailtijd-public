@@ -22,31 +22,43 @@ public final class NWByteStream: ByteStream, @unchecked Sendable {
         if let tcp = params.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options {
             tcp.enableKeepalive = true
             tcp.keepaliveIdle = 120
+            tcp.keepaliveInterval = 15
+            tcp.keepaliveCount = 4
+            // Bevestigt de andere kant een minuut lang niets, dan is de verbinding dood.
+            tcp.connectionDropTime = 60
             tcp.connectionTimeout = Int(timeout)
         }
         guard let port = NWEndpoint.Port(rawValue: UInt16(endpoint.port)) else { throw NetError.connectFailed("ongeldige poort") }
         let conn = NWConnection(host: NWEndpoint.Host(endpoint.host), port: port, using: params)
         let stream = NWByteStream(connection: conn)
-        try await stream.start()
+        try await stream.start(timeout: timeout)
         return stream
     }
 
-    private func start() async throws {
+    private func start(timeout: TimeInterval) async throws {
         let once = OnceFlag()
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             connection.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
                     if once.fire() { c.resume() }
-                case .failed(let e):
-                    if once.fire() { c.resume(throwing: NetError.connectFailed(e.localizedDescription)) }
-                case .waiting(let e):
-                    // Geen netwerk of host onbereikbaar: niet eindeloos wachten
-                    if once.fire() { c.resume(throwing: NetError.connectFailed(e.localizedDescription)) }
+                case .failed(let e), .waiting(let e):
+                    // Waiting: geen netwerk of host onbereikbaar. Niet eindeloos wachten.
+                    if once.fire() {
+                        self.connection.cancel()
+                        c.resume(throwing: NetError.connectFailed(e.localizedDescription))
+                    }
                 case .cancelled:
                     if once.fire() { c.resume(throwing: NetError.connectionClosed) }
                 default:
                     break
+                }
+            }
+            // `connectionTimeout` geldt alleen voor TCP; dit ook voor DNS en TLS.
+            queue.asyncAfter(deadline: .now() + timeout) {
+                if once.fire() {
+                    self.connection.cancel()
+                    c.resume(throwing: NetError.timeout)
                 }
             }
             connection.start(queue: queue)

@@ -100,7 +100,7 @@ Vul in `project.yml` je `DEVELOPMENT_TEAM` in (of kies het team in Xcode), kies 
 
 ```
 Sources/MailtijdKit/   protocollen, zonder afhankelijkheden (IMAP, SMTP, MIME, CalDAV, iCalendar)
-Tests/                 146 tests, waarvan 3 tegen echte Dovecot + Radicale
+Tests/                 151 tests, waarvan 3 tegen echte Dovecot + Radicale
 App/Shared/            SwiftUI-app (iOS + macOS)
 scripts/toets.sh       tests draaien op Linux in docker (zo werkt de agent op de VPS)
 scripts/integratie/    Dovecot + Radicale voor de integratietests

@@ -40,6 +40,13 @@ public actor IMAPSession {
         return c
     }
 
+    /// Gooit de verbinding weg zonder af te melden; het volgende commando maakt een nieuwe.
+    public func drop() async {
+        let c = client
+        client = nil
+        await c?.close()
+    }
+
     public func disconnect() async {
         let c = client
         client = nil

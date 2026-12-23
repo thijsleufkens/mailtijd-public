@@ -1,5 +1,11 @@
 import Foundation
+import Network
 import Observation
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 import MailtijdKit
 
 /// Wat er in het hoofdvenster geselecteerd is.
@@ -309,18 +315,66 @@ final class AppModel {
             store(a.id).armQueue()
         }
         startTicking()
+        watchNetwork()
+    }
+
+    @ObservationIgnored private var pathMonitor: NWPathMonitor?
+    @ObservationIgnored private var lastInterface: String?
+    @ObservationIgnored private var reconnectTask: Task<Void, Never>?
+
+    /// Slaapstand of een ander netwerk maakt open verbindingen stuk, vaak zonder dat dat te
+    /// merken is. Dan meteen opnieuw verbinden.
+    private func watchNetwork() {
+        guard pathMonitor == nil else { return }
+        let monitor = NWPathMonitor()
+        pathMonitor = monitor
+        var isFirst = true
+        monitor.pathUpdateHandler = { [weak self] path in
+            // Nil = geen netwerk.
+            let interface = path.status == .satisfied ? path.availableInterfaces.first?.name ?? "?" : nil
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                defer { self.lastInterface = interface; isFirst = false }
+                if !isFirst, interface != nil, interface != self.lastInterface { self.scheduleReconnect() }
+            }
+        }
+        monitor.start(queue: .main)
+        #if os(macOS)
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleReconnect() }
+        }
+        #endif
+    }
+
+    /// Even wachten: na het wakker worden komen er vaak een paar netwerkwisselingen achter elkaar.
+    private func scheduleReconnect() {
+        reconnectTask?.cancel()
+        reconnectTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard let self, !Task.isCancelled else { return }
+            #if os(iOS)
+            // Op de achtergrond niet; bij openen verbindt `becameActive` opnieuw.
+            guard UIApplication.shared.applicationState != .background else { return }
+            #endif
+            for a in self.readyAccounts { await self.store(a.id).reconnect() }
+            if self.calendar.isStale(after: 120) { await self.calendar.load(force: true) }
+        }
     }
 
     @ObservationIgnored private var ticker: Task<Void, Never>?
 
-    /// Elke minuut: snoozes die aflopen terughalen. Elke tien minuten: de agenda verversen.
+    /// Elke minuut: snoozes die aflopen terughalen. Elke vijf minuten de inbox (als er intussen
+    /// niets binnenkwam) en elke tien minuten de agenda.
     private func startTicking() {
         ticker?.cancel()
         ticker = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
                 guard let self, !Task.isCancelled else { return }
-                for a in self.readyAccounts { await self.store(a.id).wakeSnoozed() }
+                for a in self.readyAccounts {
+                    await self.store(a.id).wakeSnoozed()
+                    await self.store(a.id).checkInboxIfStale(after: 300)
+                }
                 if self.calendar.isStale(after: 600) { await self.calendar.load(force: true) }
             }
         }
