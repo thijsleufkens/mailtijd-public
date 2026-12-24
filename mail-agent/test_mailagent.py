@@ -72,11 +72,12 @@ class FakeIMAP:
 
 class Test(unittest.TestCase):
     def test_parse(self):
-        self.assertEqual(parse('{"categorie": "notificatie", "belangrijk": false}'), ("melding", False, False))
-        self.assertEqual(parse('```json\n{"categorie": "administratie", "belangrijk": true}\n```'), ("admin", True, False))
-        self.assertEqual(parse('{"categorie": "actie", "belangrijk": false}'), ("actie", True, False))
-        self.assertEqual(parse('{"categorie": "reclame", "belangrijk": false, "verdacht": true}'), ("reclame", False, True))
-        self.assertEqual(parse('{"categorie": "reclame", "belangrijk": false, "verdacht": "ja"}'), ("reclame", False, False))
+        self.assertEqual(parse('{"categorie": "notificatie", "belangrijk": false}'), ("melding", False, False, False))
+        self.assertEqual(parse('```json\n{"categorie": "administratie", "belangrijk": true}\n```'), ("admin", True, False, False))
+        self.assertEqual(parse('{"categorie": "actie", "belangrijk": false}'), ("actie", True, False, False))
+        self.assertEqual(parse('{"categorie": "reclame", "belangrijk": false, "verdacht": true}'), ("reclame", False, True, False))
+        self.assertEqual(parse('{"categorie": "reclame", "belangrijk": false, "verdacht": "ja"}'), ("reclame", False, False, False))
+        self.assertEqual(parse('{"categorie": "reclame", "belangrijk": false, "koud": true}'), ("reclame", False, False, True))
         self.assertIsNone(parse('{"categorie": "onzin", "belangrijk": false}'))
         self.assertIsNone(parse("geen json"))
 
@@ -332,6 +333,71 @@ class TestLearned(unittest.TestCase):
         self.assertEqual(len(stores), 1)
         self.assertIn("$MT_klant", stores[0][3])
         self.assertNotIn("$MT_melding", stores[0][3])
+
+
+class TestKoud(unittest.TestCase):
+    """$MT_koud: Qwen moet het zeggen én Thijs mag de afzender nooit gemaild hebben."""
+
+    def _run(self, answer, frm="Isa <isa@apps.example>", known=(), sent=True, recheck=False, dry=False, extra=""):
+        folders = {"INBOX": {"1": (raw_mail(frm, "thijs@datawijs.nl", "Hello", "Do you want an app?", extra), "")},
+                   "Verzonden": {}}
+        lines = [list_line("\\HasNoChildren", "INBOX")]
+        if sent:
+            lines.append(list_line("\\HasNoChildren \\Sent", "Verzonden"))
+
+        def handler(folder, crit):
+            if folder == "Verzonden":
+                return ["7"] if any(k in crit for k in known) else []
+            return ["1"] if "NOT" in crit else []
+        imap = FakeIMAP(folders, lines, handler)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "prompt.txt").write_text("Testprompt", encoding="utf-8")
+            now = datetime.now().isoformat()
+            (tmp / "state.json").write_text(json.dumps({"last_followup": now, "last_digest": now}), encoding="utf-8")
+            env = {"IMAP_USER": "thijs@datawijs.nl", "PROMPT_FILE": str(tmp / "prompt.txt"), "HEARTBEAT": "",
+                   "DRY_RUN": "1" if dry else "", "RECHECK": "koud" if recheck else "",
+                   "LORRE_ARCHIVE": str(tmp / "geen")}
+            with mock.patch.dict(os.environ, env), \
+                    mock.patch.object(mailagent, "STATE_FILE", tmp / "state.json"), \
+                    mock.patch.object(mailagent, "connect", return_value=imap), \
+                    mock.patch.object(mailagent, "ask_qwen", return_value=answer):
+                mailagent.run()
+        return imap.stores
+
+    KOUD = ("reclame", False, False, True)
+
+    def test_vreemde_krijgt_vlag_in_inbox(self):
+        self.assertEqual(self._run(self.KOUD), [("INBOX", "1", "+FLAGS.SILENT", "($MT_reclame $MT_koud)")])
+
+    def test_nooit_belangrijk(self):
+        self.assertEqual(self._run(("actie", True, False, True))[0][3], "($MT_reclame $MT_koud)")
+
+    def test_bekende_afzender_houdt_eigen_categorie(self):
+        self.assertEqual(self._run(("actie", True, False, True), known=['"@apps.example"']),
+                         [("INBOX", "1", "+FLAGS.SILENT", "($MT_actie $MT_belangrijk)")])
+
+    def test_freemail_op_adres_niet_op_domein(self):
+        frm = "Isa <isa@gmail.com>"
+        self.assertIn("$MT_koud", self._run(self.KOUD, frm=frm, known=['"@gmail.com"'])[0][3])
+        self.assertNotIn("$MT_koud", self._run(self.KOUD, frm=frm, known=['"isa@gmail.com"'])[0][3])
+
+    def test_zonder_verzonden_map_geen_vlag(self):
+        self.assertEqual(self._run(self.KOUD, sent=False)[0][3], "($MT_reclame)")
+
+    def test_nieuwsbrief_met_afmeldkop_geen_vlag(self):
+        extra = "List-Unsubscribe: <https://apps.example/af>\r\n"
+        self.assertEqual(self._run(self.KOUD, extra=extra)[0][3], "($MT_reclame)")
+
+    def test_phishing_gaat_voor(self):
+        self.assertEqual(self._run(("reclame", False, True, True))[0][3], "($MT_reclame $MT_phishing)")
+
+    def test_gewone_reclame_geen_vlag(self):
+        self.assertEqual(self._run(("reclame", False, False, False))[0][3], "($MT_reclame)")
+
+    def test_recheck_zet_alleen_de_vlag(self):
+        self.assertEqual(self._run(self.KOUD, recheck=True), [("INBOX", "1", "+FLAGS.SILENT", "($MT_koud)")])
+        self.assertEqual(self._run(self.KOUD, recheck=True, dry=True), [])
 
 
 class TestDigest(unittest.TestCase):

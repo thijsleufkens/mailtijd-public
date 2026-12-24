@@ -7,7 +7,8 @@ Draait als systemd-timer op Strongbad (elke 5 minuten). Per run:
      overblijft gaat één voor één naar de host-Qwen (via het luik), met recente correcties
      als few-shot in het prompt.
   3. Het label als IMAP-keyword terugzetten: precies één $MT_<categorie>, plus $MT_belangrijk,
-     plus $MT_phishing als het bericht verdacht is (regels hieronder of het oordeel van Qwen).
+     plus $MT_phishing als het bericht verdacht is (regels hieronder of het oordeel van Qwen),
+     of $MT_koud als het koude acquisitie is van iemand die Thijs nooit mailde.
   4. Hooguit één keer per uur: followup() zet $MT_wacht op verzonden mail met een open vraag
      en haalt het weg zodra er een antwoord is (A).
   5. Als de vorige digest ≥7 dagen geleden is én het maandag is (of DIGEST=1): weekly_digest()
@@ -21,6 +22,8 @@ Instellingen via omgeving (zie .env.voorbeeld): IMAP_HOST, IMAP_PORT, IMAP_USER,
 QWEN_URL, QWEN_MODEL, PROMPT_FILE, DAYS, MAX_PER_RUN, HEARTBEAT, DRY_RUN, STATE_FILE, DIGEST.
 RECHECK=1: eenmalig de phishing-regels (zonder Qwen) over al gelabelde mail van de laatste DAYS
 dagen; zet alleen $MT_phishing erbij (met DRY_RUN=1: alleen tonen).
+RECHECK=koud: hetzelfde voor koude acquisitie, wel met Qwen (hooguit MAX_PER_RUN berichten); zet
+alleen $MT_koud erbij. RECHECK_FOLDER kiest een andere map dan INBOX.
 """
 from __future__ import annotations
 
@@ -44,6 +47,9 @@ IMPORTANT = "$MT_belangrijk"
 # categorie" gelden, ziet de app ook bij een al gelabeld bericht dat het verdacht is, en kan
 # RECHECK hem achteraf toevoegen zonder de categorie aan te raken.
 PHISHING = "$MT_phishing"
+# Koude acquisitie: ook een vlag. De app toont hem apart met een knop naar Ongewenst; de agent
+# verplaatst zelf niets.
+COLD = "$MT_koud"
 WAITING = "$MT_wacht"      # A: Verzonden bericht waar nog een antwoord op wacht
 # Thijs zette "Klaar" in de app: dit bericht nooit (meer) als wachtend markeren.
 WAITING_DONE = "$MT_wachtklaar"
@@ -251,7 +257,7 @@ def _qwen_content(system: str, user: str) -> str:
     return res["choices"][0]["message"].get("content", "")
 
 
-def ask_qwen(system: str, user: str) -> tuple[str, bool, bool] | None:
+def ask_qwen(system: str, user: str) -> tuple[str, bool, bool, bool] | None:
     return parse(_qwen_content(system, user))
 
 
@@ -260,8 +266,8 @@ def ask_qwen_text(system: str, user: str) -> str:
     return _qwen_content(system, user).strip()
 
 
-def parse(text: str) -> tuple[str, bool, bool] | None:
-    """(categorie, belangrijk, verdacht); verdacht mag ontbreken (dan false)."""
+def parse(text: str) -> tuple[str, bool, bool, bool] | None:
+    """(categorie, belangrijk, verdacht, koud); verdacht en koud mogen ontbreken (dan false)."""
     try:
         j = json.loads(text.strip())
     except Exception:
@@ -279,7 +285,7 @@ def parse(text: str) -> tuple[str, bool, bool] | None:
     suspicious = j.get("verdacht") is True
     if cat == "actie":
         important = True  # een mens wacht op Thijs: altijd in Vandaag
-    return cat, important, suspicious
+    return cat, important, suspicious, j.get("koud") is True
 
 
 # ---------------------------------------------------------------------------
@@ -336,11 +342,13 @@ def fetch(imap: imaplib.IMAP4_SSL, uid: str) -> Mail | None:
     return None
 
 
-def label(imap: imaplib.IMAP4_SSL, uid: str, cat: str | None, important: bool, phishing: bool = False) -> None:
+def label(imap: imaplib.IMAP4_SSL, uid: str, cat: str | None, important: bool, phishing: bool = False,
+          cold: bool = False) -> None:
     flags = " ".join(f for f in (
         PREFIX + cat if cat else None,
         IMPORTANT if important else None,
         PHISHING if phishing else None,
+        COLD if cold else None,
     ) if f)
     typ, data = imap.uid("STORE", uid, "+FLAGS.SILENT", f"({flags})")
     if typ != "OK":
@@ -580,6 +588,42 @@ def _learn(imap: imaplib.IMAP4_SSL) -> tuple[dict[str, str], list[tuple[str, str
     return rules, corrections
 
 
+def mailed_before(imap: imaplib.IMAP4_SSL, addr: str) -> bool:
+    """Heeft Thijs dit adres (of, buiten freemail, iemand op dit domein) ooit gemaild?
+
+    Bij twijfel True: dan komt er geen $MT_koud. Zet daarna de eerder gekozen map niet terug.
+    """
+    dom = _domain(addr)
+    if not re.fullmatch(r"[\w.+=-]+@[\w.-]+", addr, re.ASCII):
+        return True
+    folder = find_folder(imap, "\\Sent", "Sent")
+    if not folder:
+        return True
+    typ, _ = imap.select(q(folder), readonly=True)
+    if typ != "OK":
+        return True
+    who = f'"{addr if dom in FREEMAIL else "@" + dom}"'
+    return bool(search(imap, "OR", "TO", who, "CC", who))
+
+
+def is_cold(imap: imaplib.IMAP4_SSL, m: Mail, folder: str = "INBOX", dry: bool = False) -> bool:
+    """Qwen noemde dit koude acquisitie; klopt dat met de verzonden mail? Kiest `folder` weer terug.
+
+    Een mailinglijst (afmeldkop) is een nieuwsbrief of reclame, geen koude acquisitie.
+    """
+    if m.msg["List-Unsubscribe"] or m.msg["List-Id"]:
+        return False
+    try:
+        return not mailed_before(imap, m.sender_addr)
+    except (RuntimeError, imaplib.IMAP4.error) as e:
+        log(f"uid {m.uid}: verzonden mail niet te doorzoeken ({e}); geen $MT_koud")
+        return False
+    finally:
+        typ, _ = imap.select(q(folder), readonly=dry)
+        if typ != "OK":
+            raise RuntimeError(f"map '{folder}' niet te openen")
+
+
 def learned_rules(imap: imaplib.IMAP4_SSL) -> dict[str, str]:
     return _learn(imap)[0]
 
@@ -674,6 +718,8 @@ def run() -> int:
         typ, _ = imap.select("INBOX")
         if typ != "OK":
             raise RuntimeError("INBOX niet te openen")
+        if os.environ.get("RECHECK", "") == "koud":
+            return recheck_cold(imap, system, days, max_per_run, dry)
         if os.environ.get("RECHECK", "") not in ("", "0", "false"):
             return recheck(imap, days, dry)
         # B: één keer per run de correcties laden; _learn selecteert INBOX en archief.
@@ -721,11 +767,15 @@ def run() -> int:
                 phishing = True
             if phishing:
                 important = False  # niet bovenaan zetten; de app toont hem als waarschuwing
+            # Alleen als Qwen het zegt, het geen phishing is en Thijs de afzender nooit mailde.
+            cold = len(result) > 3 and result[3] and not phishing and is_cold(imap, m, dry=dry)
+            if cold:
+                cat, important = "reclame", False
             by_rule += source == "regel"
-            extra = (" +belangrijk" if important else "") + (" +PHISHING" if phishing else "")
-            log(f"uid {uid}: {cat}{extra} ({source})" + (f" — {describe(m)}" if phishing else ""))
+            extra = (" +belangrijk" if important else "") + (" +PHISHING" if phishing else "") + (" +koud" if cold else "")
+            log(f"uid {uid}: {cat}{extra} ({source})" + (f" — {describe(m)}" if phishing or cold else ""))
             if not dry:
-                label(imap, uid, cat, important, phishing)
+                label(imap, uid, cat, important, phishing, cold)
             done += 1
         log(f"klaar: {done} gelabeld ({by_rule} via regels), {failed} overgeslagen")
 
@@ -800,6 +850,38 @@ def recheck(imap: imaplib.IMAP4_SSL, days: int, dry: bool) -> int:
         if not dry:
             label(imap, uid, None, False, True)
     log(f"RECHECK klaar: {hits} verdacht van {len(uids)}")
+    return 0
+
+
+def recheck_cold(imap: imaplib.IMAP4_SSL, system: str, days: int, limit: int, dry: bool) -> int:
+    """Al gelabelde mail nalopen op koude acquisitie. Verandert de categorie nooit."""
+    folder = os.environ.get("RECHECK_FOLDER", "INBOX")
+    typ, _ = imap.select(q(folder), readonly=dry)
+    if typ != "OK":
+        raise RuntimeError(f"map '{folder}' niet te openen")
+    uids = search(imap, "SINCE", since(days), *sum(
+        (["NOT", "KEYWORD", k] for k in (COLD, PHISHING, HANDMADE)), []))[:limit]
+    log(f"RECHECK koud: {len(uids)} berichten in {folder}{' — DRY RUN' if dry else ''}")
+    hits = 0
+    for uid in uids:
+        m = fetch(imap, uid)
+        if m is None or rule(m) is not None or is_phishing(m):
+            continue
+        try:
+            result = ask_qwen(system, m.prompt_input())
+        except Exception as e:
+            log(f"uid {uid}: Qwen niet bereikbaar ({e}); gestopt")
+            break
+        if result is None or not result[3] or result[2]:
+            continue
+        if not is_cold(imap, m, folder, dry):
+            log(f"uid {uid}: koud volgens Qwen, maar mailinglijst of bekende afzender — {describe(m)}")
+            continue
+        hits += 1
+        log(f"uid {uid}: KOUD — {describe(m)}")
+        if not dry:
+            label(imap, uid, None, False, cold=True)
+    log(f"RECHECK koud klaar: {hits} gemarkeerd")
     return 0
 
 

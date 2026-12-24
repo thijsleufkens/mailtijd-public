@@ -26,6 +26,14 @@ struct AgentLabelTests {
         #expect(AgentCategory.from(flags: ["$MT_phishing", "$MT_melding"]) == .melding)
     }
 
+    @Test func koudeAcquisitie() {
+        #expect(AgentCategory.isColdSales(flags: ["$MT_reclame", "$mt_KOUD"]))
+        #expect(!AgentCategory.isColdSales(flags: ["$MT_reclame"]))
+        #expect(!AgentCategory.isColdSales(flags: ["$MT_koud", "$MT_actie", "$MT_handmatig"]))
+        #expect(!AgentCategory.isColdSales(flags: ["$MT_koud", "$MT_phishing"]))
+        #expect(AgentCategory.from(flags: ["$MT_koud"]) == nil)
+    }
+
     @Test func geboekt() {
         #expect(AgentCategory.isBooked(flags: ["$MT_admin", "$mt_GEBOEKT"]))
         #expect(!AgentCategory.isBooked(flags: ["$MT_admin"]))

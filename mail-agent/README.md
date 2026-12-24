@@ -4,7 +4,7 @@ Zet labels op nieuwe mail in de Soverin-inbox, zodat Mailtijd in **Vandaag** kan
 aandacht nodig heeft. Draait op Strongbad als `strongbad-mailtijd-agent.timer` (elke 5 min).
 
 - **Alleen labels.** IMAP-keywords: precies één `$MT_<categorie>` (actie, afspraak, klant, admin,
-  kennis, melding, reclame) plus eventueel `$MT_belangrijk` en `$MT_phishing`. Verplaatsen, verwijderen en versturen
+  kennis, melding, reclame) plus eventueel `$MT_belangrijk`, `$MT_phishing` en `$MT_koud`. Verplaatsen, verwijderen en versturen
   doet alleen Mailtijd, na een klik van Thijs. Berichten blijven ongelezen (BODY.PEEK). Enige uitzondering:
   het weekoverzicht (hieronder) APPENDt één eigen bericht in INBOX.
 - **Eerst geleerde regels, dan vaste regels** (agenda-uitnodigingen, LinkedIn, eigen briefs, beehiiv/substack),
@@ -30,6 +30,10 @@ aandacht nodig heeft. Draait op Strongbad als `strongbad-mailtijd-agent.timer` (
   naam, urgentie/deadline. Daarnaast mag Qwen `"verdacht": true` zeggen. Verdacht is nooit
   belangrijk. In Vandaag staat zo'n bericht onder *Verdacht*, met alleen *Naar Ongewenst*; het komt
   nooit in een opruimgroep naar Archief.
+- **Koude acquisitie** (`$MT_koud`): ongevraagd verkoopaanbod van een vreemde. Alleen als Qwen het zo
+  noemt én er in Verzonden niets staat aan dat adres (of, buiten freemail, dat domein) en het bericht geen afmeldkop heeft (dan is het een nieuwsbrief). In Vandaag staat
+  zo'n bericht onder *Koude acquisitie* met de knop *Naar Ongewenst*; de agent verplaatst niets. Een
+  andere categorie kiezen in de app heft de markering op.
 - Alleen standaardbibliotheek (Python 3.11+), geen venv, geen poort.
 - Tijdstippen van follow-up en digest staan in `state.json` naast het script (`STATE_FILE` overschrijft).
 - Afspraak in de app: `Sources/MailtijdKit/Smart/AgentLabels.swift`.
@@ -44,6 +48,7 @@ gebruiken `$VPS` en `$PORT` daaruit (`. ./server.local`).
 ./wachtwoord.sh             # eenmalig: wachtwoord in .env op de VPS (Thijs zelf)
 ssh -p $PORT $VPS 'cd /opt/strongbad/mailtijd-agent && set -a && . ./.env && DRY_RUN=1 python3 -I mailagent.py'   # proef, labelt niets
 ssh -p $PORT $VPS 'cd /opt/strongbad/mailtijd-agent && set -a && . ./.env && DRY_RUN=1 RECHECK=1 DAYS=30 python3 -I mailagent.py'   # al gelabelde mail nalopen op phishing (zonder DRY_RUN: zet $MT_phishing)
+ssh -p $PORT $VPS 'cd /opt/strongbad/mailtijd-agent && set -a && . ./.env && DRY_RUN=1 RECHECK=koud DAYS=30 python3 -I mailagent.py'   # idem voor koude acquisitie, met Qwen (zonder DRY_RUN: zet $MT_koud)
 ssh -p $PORT $VPS 'cd /opt/strongbad/mailtijd-agent && set -a && . ./.env && DRY_RUN=1 DIGEST=1 python3 -I mailagent.py'   # proef weekoverzicht (logt alleen de tekst)
 ./deploy.sh --aan           # timer aan
 ssh -p $PORT $VPS 'journalctl -u strongbad-mailtijd-agent --since today --no-pager | tail'

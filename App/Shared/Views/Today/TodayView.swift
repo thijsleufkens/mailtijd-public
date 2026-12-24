@@ -19,10 +19,11 @@ struct TodayView: View {
     #endif
 
     /// Soort sectie: bepaalt welke knoppen een regel krijgt.
-    enum Kind { case phishing, actie, afspraak, snooze, belangrijk, opvolgen }
+    enum Kind { case phishing, koud, actie, afspraak, snooze, belangrijk, opvolgen }
 
     /// Verdachte mail staat alleen bij de waarschuwing, niet ook in de andere secties.
-    private var alles: [TodayItem] { app.todayInbox.filter { !$0.isPhishing } }
+    private var alles: [TodayItem] { app.todayInbox.filter { !$0.isPhishing && !app.isColdSales($0) } }
+    private var koud: [TodayItem] { app.todayColdSales }
     private var verdacht: [TodayItem] { app.todayPhishing }
     private var agenda: [EventOccurrence] { app.calendar.occurrences(on: Date()) }
     private var nextMeeting: EventOccurrence? { app.calendar.nextUp() }
@@ -45,7 +46,7 @@ struct TodayView: View {
 
     var body: some View {
         let cleanups = app.todayCleanups
-        let leeg = verdacht.isEmpty && nextMeeting == nil && agenda.isEmpty && actieNodig.isEmpty && afspraken.isEmpty
+        let leeg = verdacht.isEmpty && koud.isEmpty && nextMeeting == nil && agenda.isEmpty && actieNodig.isEmpty && afspraken.isEmpty
             && terugUitSnooze.isEmpty && belangrijk.isEmpty && opvolgen.isEmpty && cleanups.isEmpty
         Group {
             #if os(iOS)
@@ -185,6 +186,9 @@ struct TodayView: View {
                     hint: "Berichten met een vlag. Klaar haalt de vlag weg.",
                     messages: opvolgen, section: .opvolgen)
         waitingSection
+        messageCard("Koude acquisitie", icon: "megaphone",
+                    hint: "Ongevraagd verkoopaanbod van iemand die je nooit mailde. Er is niets verplaatst: Naar Ongewenst zet hem weg.",
+                    messages: koud, section: .koud)
         opruimenSection(cleanups)
     }
 
@@ -489,7 +493,7 @@ struct TodayView: View {
     private func trailingSwipe(_ item: TodayItem, store s: MailStore, section: Kind) -> some View {
         let m = item.message
         switch section {
-        case .phishing:
+        case .phishing, .koud:
             if let junk = s.mailbox(.junk)?.path {
                 Button("Ongewenst", systemImage: "xmark.bin") { Task { await s.apply(.move(junk), to: [m]) } }
                     .tint(.red)
@@ -508,7 +512,7 @@ struct TodayView: View {
                 .tint(.green)
             }
         }
-        if section != .phishing {
+        if section != .phishing, section != .koud {
             Button("Snooze", systemImage: "clock") { snoozing = SnoozeRequest(store: s, items: [m]) }
                 .tint(.indigo)
         }
@@ -523,8 +527,8 @@ struct TodayView: View {
         let canArchive = s.mailbox(.archive) != nil
         HStack(spacing: 4) {
             switch section {
-            case .phishing:
-                // Enige actie: naar Ongewenst. Geen snooze, geen archief.
+            case .phishing, .koud:
+                // Enige knop: naar Ongewenst. Geen snooze, geen archief.
                 if let junk = s.mailbox(.junk)?.path {
                     actionButton("Naar Ongewenst", icon: "xmark.bin", help: "Verplaats naar Ongewenst") {
                         Task { await s.apply(.move(junk), to: [m]) }
@@ -560,7 +564,7 @@ struct TodayView: View {
                     }
                 }
             }
-            if section != .phishing {
+            if section != .phishing, section != .koud {
                 Menu {
                     snoozeOptions(m, store: s)
                 } label: {
@@ -623,6 +627,7 @@ struct TodayView: View {
     @ViewBuilder
     private func regularContextActions(_ item: TodayItem, store s: MailStore) -> some View {
         let m = item.message
+        if app.isColdSales(item) { CategoryMenu(store: s, message: m) }
         Menu("Snooze", systemImage: "clock") { snoozeOptions(m, store: s) }
         if let address = m.from.first?.address.lowercased(),
            let i = app.accounts.firstIndex(where: { $0.id == item.account }) {

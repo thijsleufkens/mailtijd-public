@@ -368,6 +368,16 @@ struct MessageView: View {
                 Label("Markeer", systemImage: summary.isFlagged ? "flag.fill" : "flag")
             }
             CategoryMenu(store: mail, message: summary)
+            // Koude acquisitie volgens de agent: in één klik weg, zolang het in de inbox staat.
+            if AgentCategory.isColdSales(flags: summary.flags), summary.mailbox == mail.inbox?.path,
+               let junk = mail.mailbox(.junk)?.path {
+                Button {
+                    Task { await mail.apply(.move(junk), to: [summary]) }
+                } label: {
+                    Label("Naar Ongewenst", systemImage: "xmark.bin")
+                }
+                .help("Koude acquisitie: verplaats naar Ongewenst")
+            }
             // Alleen bij een factuur ($MT_admin) die nog niet geboekt is.
             if AgentCategory.from(flags: summary.flags) == .admin && !AgentCategory.isBooked(flags: summary.flags) {
                 Button {

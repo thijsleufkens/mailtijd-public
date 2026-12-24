@@ -81,10 +81,19 @@ extension AppModel {
     /// Archief; de enige actie is Naar Ongewenst.
     var todayPhishing: [TodayItem] { todayInbox.filter(\.isPhishing) }
 
+    /// Koude acquisitie volgens de agent, met als actie Naar Ongewenst. Een bericht met een vlag of
+    /// net uit snooze staat al elders; zonder map Ongewenst blijft het gewone reclame.
+    var todayColdSales: [TodayItem] { todayInbox.filter(isColdSales) }
+
+    func isColdSales(_ item: TodayItem) -> Bool {
+        AgentCategory.isColdSales(flags: item.message.flags) && !item.message.isFlagged
+            && !isReturnedFromSnooze(item) && store(item.account).mailbox(.junk) != nil
+    }
+
     /// Groepen die je in één keer kunt wegzetten. Gemarkeerde berichten, wat net uit
     /// snooze kwam en verdachte mail blijven altijd staan.
     var todayCleanups: [TodayCleanup] {
-        let kandidaten = todayInbox.filter { !$0.message.isFlagged && !isReturnedFromSnooze($0) && !$0.isPhishing }
+        let kandidaten = todayInbox.filter { !$0.message.isFlagged && !isReturnedFromSnooze($0) && !$0.isPhishing && !isColdSales($0) }
         var out: [TodayCleanup] = []
 
         let linkedin = kandidaten.filter {

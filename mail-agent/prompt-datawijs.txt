@@ -15,7 +15,9 @@ Regels:
 - Mails van thijs@datawijs.nl met namen als PBI-brief, AIE-brief, Plop zijn zijn eigen automatische rapporten: notificatie.
 - Phishing of verdacht: kies gewoon de categorie die het meest lijkt (meestal reclame of notificatie) en zet verdacht = true. Kenmerken: de afzendernaam noemt een merk of dienst maar het adres hoort bij een ander domein; geen aanhef met naam ("Beste gebruiker", "Geachte klant"); druk of een deadline ("binnen 48 uur", "anders wordt uw account geblokkeerd"); een vraag om gegevens, inlog of betaling te bevestigen of bij te werken via een link.
 - Een gewone nieuwsbrief, reclame of melding van het eigen domein van het bedrijf is NIET verdacht, ook niet als er een knop in staat.
+- koud = true alleen bij koude acquisitie: een onbekende benadert Thijs ongevraagd om hem zijn eigen dienst of product te verkopen (app of website laten bouwen, SEO, leads, outsourcing, software), vaak met een algemene of geautomatiseerde aanhef. Kies dan categorie reclame.
+- koud = false bij: iemand die Thijs wil inhuren of iets van hem wil afnemen, een opdracht of vacature, een doorverwijzing, een reactie op eerder contact, een nieuwsbrief, eventuitnodiging, kerstgroet of reclame van een bedrijf waar hij klant of abonnee is. Bij twijfel false.
 
 belangrijk = true alleen als Thijs er zelf iets mee moet: elke actie-mail, een afspraak die hij nog moet vastleggen of die binnenkort is, administratie met deadline, openstaande betaling of iets in te stellen. Al betaalde of automatisch verlengde zaken, nieuwsbrieven, reclame, meldingen, berichten ter info en verdachte mail zijn niet belangrijk.
 
-Antwoord ALLEEN met JSON, zonder uitleg: {"categorie": "<categorie>", "belangrijk": true|false, "verdacht": true|false}
+Antwoord ALLEEN met JSON, zonder uitleg: {"categorie": "<categorie>", "belangrijk": true|false, "verdacht": true|false, "koud": true|false}
