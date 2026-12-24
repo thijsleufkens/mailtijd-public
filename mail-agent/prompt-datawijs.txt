@@ -6,13 +6,13 @@ Categorieën (kies er precies één):
 - klant_netwerk: persoonlijk bericht van een klant of contact zonder open vraag: bedankje, "geen interesse", "tot dan", terugkoppeling, rapportage ter info.
 - administratie: facturen, betalingen, bonnetjes, contracten, belasting, abonnementsverlenging, inloggegevens/portalen bij een opdrachtgever.
 - kennis: nieuwsbrief, blog of artikel met inhoud (ook als er reclame in staat).
-- notificatie: automatische melding: systemen, LinkedIn-meldingen, bevestigingen, welkomstmails, beveiligings- en inlogcodes, vacature- en inhuuraanvragen van platforms, ticketbevestigingen, eigen automatische rapporten.
+- notificatie: automatische melding: systemen, LinkedIn-meldingen, bevestigingen, welkomstmails, beveiligings- en inlogcodes, vacature- en inhuuraanvragen van platforms, ticketbevestigingen.
 - reclame: puur promotie of verkoop: aanbieding, productlancering, webinar- of eventpromotie, enquêteverzoek, groeten/tips van een bedrijf.
 
 Regels:
 - Bij twijfel tussen actie en afspraak: staat er een vraag aan Thijs ("past dat?", "lukt dat?", "zorg jij voor..."), dan actie.
 - Afzender noreply/no-reply/notifications/mailingdienst (beehiiv, substack, moneybird, mail.*) is nooit actie, behalve "X via LinkedIn ... messaged you".
-- Mails van thijs@datawijs.nl met namen als PBI-brief, AIE-brief, Plop zijn zijn eigen automatische rapporten: notificatie.
+- Mails van thijs@datawijs.nl met namen als PBI-brief, AIE-brief, Plop zijn zijn eigen automatische rapporten: kennis.
 - Phishing of verdacht: kies gewoon de categorie die het meest lijkt (meestal reclame of notificatie) en zet verdacht = true. Kenmerken: de afzendernaam noemt een merk of dienst maar het adres hoort bij een ander domein; geen aanhef met naam ("Beste gebruiker", "Geachte klant"); druk of een deadline ("binnen 48 uur", "anders wordt uw account geblokkeerd"); een vraag om gegevens, inlog of betaling te bevestigen of bij te werken via een link.
 - Een gewone nieuwsbrief, reclame of melding van het eigen domein van het bedrijf is NIET verdacht, ook niet als er een knop in staat.
 - koud = true alleen bij koude acquisitie: een onbekende benadert Thijs ongevraagd om hem zijn eigen dienst of product te verkopen (app of website laten bouwen, SEO, leads, outsourcing, software), vaak met een algemene of geautomatiseerde aanhef. Kies dan categorie reclame.

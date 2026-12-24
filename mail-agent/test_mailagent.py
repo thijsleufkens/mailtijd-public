@@ -83,7 +83,10 @@ class Test(unittest.TestCase):
 
     def test_regels(self):
         self.assertEqual(rule(mail("Max via LinkedIn <invitations@linkedin.com>", "Max accepted your invitation")), ("melding", False))
-        self.assertEqual(rule(mail("PBI-brief <thijs@datawijs.nl>", "PBI-brief 5: 17 video's")), ("melding", False))
+        self.assertEqual(rule(mail("PBI-brief <thijs@datawijs.nl>", "PBI-brief 5: 17 video's")), ("kennis", False))
+        self.assertEqual(rule(mail("Plop <thijs@datawijs.nl>", "Plop Nº 12: Sporen")), ("kennis", False))
+        self.assertIsNone(rule(mail("Thijs <thijs@datawijs.nl>", "Canva opzeggen?")))
+        self.assertIsNone(rule(mail("Thijs <thijs@example.nl>", "Plop")))
         self.assertEqual(rule(mail("De Dataverteller <the-art-of-data@mail.beehiiv.com>", "De kunst")), ("kennis", False))
         self.assertIsNone(rule(mail("Anna <anna@example.nl>", "Factuur Opleiding")))
 
@@ -282,6 +285,14 @@ class TestLearned(unittest.TestCase):
         self.assertNotIn("@gmail.com", rules)
         self.assertEqual(rules.get("jan@gmail.com"), "klant")
 
+    def test_eigen_adres_geeft_geen_regel(self):
+        imap = self._imap([
+            ("1", "Plop <thijs@datawijs.nl>", "Plop Nº 12", "kennis"),
+            ("2", "Datawijs <hallo@datawijs.nl>", "Lead", "kennis"),
+        ])
+        # Wel per adres voor een ander eigen postvak, nooit voor thijs@ of het hele domein.
+        self.assertEqual(learned_rules(imap), {"hallo@datawijs.nl": "kennis"})
+
     def test_geen_domeinregel_bij_tegenstrijdig(self):
         imap = self._imap([
             ("1", "Jan <jan@voorbeeld.nl>", "Een", "klant"),
@@ -294,12 +305,11 @@ class TestLearned(unittest.TestCase):
         self.assertNotIn("@voorbeeld.nl", learned_rules(imap))
 
     def test_geleerd_gaat_voor_regel_in_run(self):
-        # "PBI-brief" van thijs@datawijs.nl zou via rule() → melding gaan; geleerd zegt klant.
+        # Een beehiiv-afzender zou via rule() → kennis gaan; geleerd zegt klant.
         folders = {
             "INBOX": {
-                "1": (raw_mail("Thijs <thijs@datawijs.nl>", "thijs@datawijs.nl",
-                               "PBI-brief 5: 17 video's"), ""),
-                "2": (raw_mail("Thijs <thijs@datawijs.nl>", "thijs@datawijs.nl", "PBI-brief 5"),
+                "1": (raw_mail("Jan <jan@mail.beehiiv.com>", "thijs@datawijs.nl", "Nummer 5"), ""),
+                "2": (raw_mail("Jan <jan@mail.beehiiv.com>", "thijs@datawijs.nl", "Nummer 4"),
                       "$MT_handmatig $MT_klant"),
             },
             "Archief": {},
@@ -332,7 +342,7 @@ class TestLearned(unittest.TestCase):
         stores = [s for s in imap.stores if s[1] == "1"]
         self.assertEqual(len(stores), 1)
         self.assertIn("$MT_klant", stores[0][3])
-        self.assertNotIn("$MT_melding", stores[0][3])
+        self.assertNotIn("$MT_kennis", stores[0][3])
 
 
 class TestKoud(unittest.TestCase):

@@ -7,14 +7,14 @@ aandacht nodig heeft. Draait op Strongbad als `strongbad-mailtijd-agent.timer` (
   kennis, melding, reclame) plus eventueel `$MT_belangrijk`, `$MT_phishing` en `$MT_koud`. Verplaatsen, verwijderen en versturen
   doet alleen Mailtijd, na een klik van Thijs. Berichten blijven ongelezen (BODY.PEEK). Enige uitzondering:
   het weekoverzicht (hieronder) APPENDt één eigen bericht in INBOX.
-- **Eerst geleerde regels, dan vaste regels** (agenda-uitnodigingen, LinkedIn, eigen briefs, beehiiv/substack),
+- **Eerst geleerde regels, dan vaste regels** (agenda-uitnodigingen, LinkedIn, eigen briefs → kennis, beehiiv/substack),
   de rest één voor één naar de host-Qwen via het luik (`klein`, denken aan, temperature 0, prompt
   `prompt-datawijs.txt`). Getest op 118 mails: 93% gelijk aan een handmatige beoordeling, 12/12
   actie-mails gevonden, ~2 s per mail.
 - **Leert van correcties** (`$MT_handmatig`): als Thijs in de app een categorie corrigeert, leest de agent
   die correcties (INBOX + archief, 180 dagen) en maakt er regels van: afzenderadres → categorie (nieuwste
   wint) en bij ≥2 gelijke correcties per domein `@domein` → categorie (niet voor freemail). Geleerd gaat
-  vóór de vaste regels; recente correcties gaan ook als few-shot mee in het Qwen-prompt.
+  vóór de vaste regels, maar van Thijs' eigen adres en domeinen wordt geen regel gemaakt; recente correcties gaan ook als few-shot mee in het Qwen-prompt.
 - **Wacht op antwoord** (`$MT_wacht`): hooguit één keer per uur kijkt de agent in de verzonden map
   (30 dagen) of een bericht met een vraag/verzoek in de eigen tekst (≥5 werkdagen oud) nog geen antwoord
   heeft; dan zet hij `$MT_wacht` en haalt hij het weg zodra er een antwoord is (op In-Reply-To/References

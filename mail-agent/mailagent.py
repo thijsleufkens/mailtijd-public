@@ -147,6 +147,12 @@ class Mail:
 # Vaste regels (vóór Qwen): goedkoop en voorspelbaar
 
 OWN_REPORTS = ("pbi-brief", "aie-brief", "plop")
+OWN_DOMAINS = {"datawijs.nl", "thijsleufkens.com"}
+
+
+def is_own(addr: str) -> bool:
+    """Thijs' eigen adres: daar komen zijn rapporten én notities aan zichzelf vandaan."""
+    return addr in {"thijs@" + d for d in OWN_DOMAINS}
 
 
 def rule(m: Mail) -> tuple[str, bool] | None:
@@ -157,8 +163,8 @@ def rule(m: Mail) -> tuple[str, bool] | None:
         return ("melding", False)
     if a.endswith("@linkedin.com") and "messaged you" in subj:
         return ("actie", True)
-    if a.startswith("thijs@") and any(r in name or r in subj for r in OWN_REPORTS):
-        return ("melding", False)
+    if is_own(a) and any(r in name or r in subj for r in OWN_REPORTS):
+        return ("kennis", False)
     if a.endswith("beehiiv.com") or a.endswith("substack.com"):
         return ("kennis", False)
     return None
@@ -550,7 +556,8 @@ def _learn(imap: imaplib.IMAP4_SSL) -> tuple[dict[str, str], list[tuple[str, str
     """Correcties in INBOX en archief (180 dagen) → (regels, correcties nieuw→oud).
 
     Regels: afzenderadres → categorie, plus "@domein" → categorie bij ≥2 correcties voor
-    hetzelfde domein die allemaal dezelfde categorie hebben (niet voor freemail).
+    hetzelfde domein die allemaal dezelfde categorie hebben (niet voor freemail). Van Thijs'
+    eigen adres en domeinen komt nooit een regel: één correctie zou al zijn eigen mail meetrekken.
     Correcties: (adres, onderwerp, categorie) voor de few-shot in het Qwen-prompt.
     Binnen een map is de zoekvolgorde nieuw→oud; INBOX gaat voor het archief.
     """
@@ -576,11 +583,12 @@ def _learn(imap: imaplib.IMAP4_SSL) -> tuple[dict[str, str], list[tuple[str, str
             corrections.append((addr, str(msg.get("Subject", "")), cat))
     rules: dict[str, str] = {}
     for addr, _, cat in corrections:  # nieuwste eerst: de eerste wint
-        rules.setdefault(addr, cat)
+        if not is_own(addr):
+            rules.setdefault(addr, cat)
     per_domain: dict[str, list[str]] = {}
     for addr, _, cat in corrections:
         dom = _domain(addr)
-        if dom and dom not in FREEMAIL:
+        if dom and dom not in FREEMAIL and dom not in OWN_DOMAINS:
             per_domain.setdefault(dom, []).append(cat)
     for dom, cats in per_domain.items():
         if len(cats) >= 2 and len(set(cats)) == 1:
